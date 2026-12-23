@@ -7,7 +7,7 @@
       "id": "dining_hall",
       "label": "客餐厅 · 餐边柜",
       "shortLabel": "餐边柜",
-      "description": "入户玄关、餐边柜、冰箱及餐厅区域（已应用奶油中古风藤编+斗柜改造）",
+      "description": "入户玄关、餐边柜、冰箱及餐厅区域（已应用奶油中古风 · A方案：藤编餐边柜 + 通顶胡桃木格栅隐形门 + 胡桃木斗柜）",
       "minimap": { "x": 51.0, "y": 39.2 },
       "defaultYaw": 205,
       "defaultPitch": -4,
@@ -16,7 +16,7 @@
       "variants": [
         {
           "id": "modified",
-          "label": "改造后（奶油中古风）",
+          "label": "改造后（奶油中古风 · A方案）",
           "path": "assets/scenes/dining_hall/modified"
         },
         {
@@ -30,7 +30,7 @@
       "id": "living_room",
       "label": "客餐厅 · 客厅",
       "shortLabel": "客厅",
-      "description": "客厅电视背景墙、沙发与落地窗阳台区域（已应用中古胡桃木组合电视柜改造）",
+      "description": "客厅电视背景墙、沙发与落地窗阳台区域（已应用 A方案：中古黑皮沙发、通顶胡桃木格栅隐形门、胡桃木斗柜、茶几及6头奶白玻璃中古吊灯）",
       "minimap": { "x": 46.0, "y": 67.2 },
       "defaultYaw": 0,
       "defaultPitch": -2,
@@ -39,7 +39,7 @@
       "variants": [
         {
           "id": "modified",
-          "label": "改造后（中古胡桃木电视柜）",
+          "label": "改造后（奶油中古风 · A方案）",
           "path": "assets/scenes/living_room/modified"
         },
         {
