@@ -1788,6 +1788,67 @@ func fixCeilU(sceneType: String, backupUPath: String, modDir: String) {
     print("Fixed ceiling continuity for \(sceneType) -> \(modDir)/u.jpg")
 }
 
+func addTVWallWash(inPath: String, outPath: String) {
+    let img = loadImage(inPath)
+    var out = img
+    let w = img.width, h = img.height
+
+    func softKnee(_ v: Double) -> Double {
+        if v <= 238.0 { return max(0.0, v) }
+        // Gentle roll-off between 238 and 255 so highlights stay creamy rather than clipping yellow
+        let t = (v - 238.0) / 38.0
+        return min(255.0, 238.0 + 17.0 * (1.0 - exp(-t * 1.45)))
+    }
+
+    for y in 224..<h {
+        let dy = Double(y) - 227.0
+        let gCore = exp(-0.5 * pow((Double(y) - 230.0) / 4.8, 2.0))
+        let gMid = exp(-max(0.0, dy) / 72.0) * smoothStep(225.0, 229.0, Double(y))
+        let gTail = exp(-max(0.0, dy) / 195.0) * smoothStep(225.0, 231.0, Double(y))
+        if gCore < 0.002 && gMid < 0.002 && gTail < 0.002 { continue }
+
+        for x in 20..<916 {
+            let horizMask = smoothStep(20.0, 90.0, Double(x)) * (1.0 - smoothStep(885.0, 916.0, Double(x)))
+            if horizMask <= 0.001 { continue }
+
+            let p = img.get(x, y)
+            let luma = (p.0 + p.1 + p.2) / 3.0
+
+            // Strictly exclude TV screen rectangle
+            let inTV = smoothStep(316.0, 322.0, Double(x))
+                * (1.0 - smoothStep(678.0, 684.0, Double(x)))
+                * smoothStep(370.0, 376.0, Double(y))
+                * (1.0 - smoothStep(582.0, 588.0, Double(y)))
+            let tvExclude = 1.0 - inTV
+
+            // Smoothly exclude pendulum clock round dial so dial face stays clean white/cream
+            let cdx = Double(x) - 211.0
+            let cdy = Double(y) - 344.0
+            let clockDist = sqrt(cdx * cdx + cdy * cdy)
+            let clockExclude = smoothStep(27.0, 37.0, clockDist)
+
+            let isBright = smoothStep(162.0, 192.0, luma)
+            let notGreen = smoothStep(-4.0, 4.0, p.0 - p.1)
+            let warmNeutral = 1.0 - smoothStep(36.0, 54.0, max(0.0, p.0 - p.2))
+            let wallMask = isBright * notGreen * warmNeutral * tvExclude * clockExclude
+
+            let effCore = wallMask * horizMask * gCore
+            let effWash = (0.12 * tvExclude * clockExclude + 0.88 * wallMask) * horizMask
+
+            let dr = 46.0 * effCore + (30.0 * gMid + 10.0 * gTail) * effWash
+            let dg = 27.0 * effCore + (15.0 * gMid + 5.0 * gTail) * effWash
+            let db = 2.0 * effCore + (-8.0 * gMid - 2.0 * gTail) * effWash
+
+            out.set(x, y, softKnee(p.0 + dr), softKnee(p.1 + dg), softKnee(p.2 + db))
+        }
+    }
+
+    // Touch zero pixels outside [20..916, 224..<h] so all 4 cubemap edges remain pixel-identical
+    _ = w
+    saveImage(out, outPath, quality: 0.94)
+    print("Added warm ceiling wall-wash LED strip -> \(outPath)")
+}
+
 func usage() -> Never {
     fputs("""
     Usage:
@@ -1803,6 +1864,7 @@ func usage() -> Never {
       seam_tools lighten-sideboard <backup_root>
       seam_tools sync-living-l <backup_root> <dining_l_jpg>
       seam_tools fix-ceil-u <scene_type> <backup_u_jpg> <mod_dir>
+      seam_tools add-tv-wallwash <in_jpg> <out_jpg>
       seam_tools audit <scene_dir> <label> <out_prefix>
     """, stderr)
     exit(1)
@@ -1908,6 +1970,10 @@ case "sync-living-l":
 case "fix-ceil-u":
     if args.count < 5 { usage() }
     fixCeilU(sceneType: args[2], backupUPath: args[3], modDir: args[4])
+
+case "add-tv-wallwash":
+    if args.count < 4 { usage() }
+    addTVWallWash(inPath: args[2], outPath: args[3])
 
 case "audit":
     if args.count < 4 { usage() }
