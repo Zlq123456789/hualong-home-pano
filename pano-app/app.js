@@ -105,9 +105,9 @@ const state = {
   scene: null,
   mode: 'modified', // variant id or 'split'
   activeVariantId: 'modified',
-  lightMode: 'neutral', // 'neutral' | 'white' | 'off'
-  whiteAmt: 0,
-  targetWhiteAmt: 0,
+  lightMode: 'white', // 'white' | 'neutral' | 'off'
+  whiteAmt: 1,
+  targetWhiteAmt: 1,
   lightsOff: 0,
   targetLightsOff: 0,
   yaw: 205, // degrees
