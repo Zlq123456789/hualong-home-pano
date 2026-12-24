@@ -88,6 +88,7 @@ const els = {
   loadingText: document.getElementById('loading-text'),
   toast: document.getElementById('toast'),
   minimapPanel: document.getElementById('minimap-panel'),
+  minimapHeader: document.querySelector('.minimap-header'),
   minimapToggle: document.getElementById('minimap-toggle'),
   floorplanImg: document.getElementById('floorplan-img'),
   minimapPins: document.getElementById('minimap-pins'),
@@ -95,6 +96,8 @@ const els = {
   variantBar: document.getElementById('variant-bar'),
   roomSwitcher: document.getElementById('room-switcher'),
   viewMeta: document.getElementById('view-meta'),
+  topActions: document.getElementById('top-actions'),
+  btnToolsToggle: document.getElementById('btn-tools-toggle'),
   btnReload: document.getElementById('btn-reload'),
   btnReplace: document.getElementById('btn-replace'),
   btnScreenshot: document.getElementById('btn-screenshot'),
@@ -112,6 +115,57 @@ let gl = null;
 let program = null;
 let uniforms = {};
 let toastTimer = null;
+
+const compactMql = window.matchMedia('(max-width: 768px), (max-height: 500px)');
+const isCompactViewport = () => compactMql.matches;
+const activePointers = new Map();
+let lastPinchDist = 0;
+
+function setMinimapCollapsed(collapsed) {
+  els.minimapPanel.classList.toggle('collapsed', collapsed);
+  els.minimapToggle.textContent = collapsed ? '户型' : '收起';
+  els.minimapToggle.setAttribute('aria-expanded', String(!collapsed));
+  if (!collapsed && isCompactViewport()) {
+    setToolsMenuOpen(false);
+    els.replaceModal.classList.add('hidden');
+  }
+}
+
+function setToolsMenuOpen(open) {
+  if (!els.topActions || !els.btnToolsToggle) return;
+  els.topActions.classList.toggle('open', open);
+  els.btnToolsToggle.setAttribute('aria-expanded', String(open));
+  if (open) {
+    els.replaceModal.classList.add('hidden');
+    if (isCompactViewport()) {
+      setMinimapCollapsed(true);
+    }
+  }
+}
+
+function getFullscreenElement() {
+  return document.fullscreenElement || document.webkitFullscreenElement || null;
+}
+
+function syncFullscreenButton() {
+  const isFull = Boolean(getFullscreenElement());
+  els.btnFullscreen.textContent = isFull ? '退出全屏' : '全屏';
+  els.btnFullscreen.classList.toggle('active', isFull);
+}
+
+const supportsFullscreen = Boolean(
+  document.fullscreenEnabled ||
+    document.webkitFullscreenEnabled ||
+    document.documentElement.requestFullscreen ||
+    document.documentElement.webkitRequestFullscreen
+);
+
+function getEffectiveFov(aspect) {
+  if (aspect < 1) {
+    return clamp(state.fov / Math.pow(Math.max(aspect, 0.35), 0.42), 42, 108);
+  }
+  return state.fov;
+}
 
 function showToast(msg, ms = 2400) {
   els.toast.textContent = msg;
@@ -388,6 +442,12 @@ function updateVariantUI() {
   els.splitOverlay.classList.toggle('hidden', !showSplit);
   els.splitLine.style.left = `${state.split * 100}%`;
   els.splitHandle.setAttribute('aria-valuenow', String(Math.round(state.split * 100)));
+
+  els.variantBar.querySelector('.seg-btn.active')?.scrollIntoView({
+    behavior: 'smooth',
+    inline: 'center',
+    block: 'nearest',
+  });
 }
 
 function updateUIForScene() {
@@ -400,6 +460,12 @@ function updateUIForScene() {
 
   document.querySelectorAll('.map-pin').forEach((pin) => {
     pin.classList.toggle('active', pin.dataset.id === state.scene.id);
+  });
+
+  els.roomSwitcher.querySelector('.room-chip.active')?.scrollIntoView({
+    behavior: 'smooth',
+    inline: 'center',
+    block: 'nearest',
   });
 
   updateViewMetaAndCone();
@@ -434,6 +500,9 @@ function buildNavigationUI() {
     pin.addEventListener('click', (e) => {
       e.stopPropagation();
       loadScene(scene.id);
+      if (isCompactViewport()) {
+        setMinimapCollapsed(true);
+      }
     });
     els.minimapPins.appendChild(pin);
 
@@ -451,8 +520,10 @@ function buildNavigationUI() {
 
 function resizeCanvas() {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const w = Math.floor(window.innerWidth * dpr);
-  const h = Math.floor(window.innerHeight * dpr);
+  const cssW = els.canvas.clientWidth || window.innerWidth;
+  const cssH = els.canvas.clientHeight || window.innerHeight;
+  const w = Math.floor(cssW * dpr);
+  const h = Math.floor(cssH * dpr);
   if (els.canvas.width !== w || els.canvas.height !== h) {
     els.canvas.width = w;
     els.canvas.height = h;
@@ -487,7 +558,8 @@ function render(now) {
   gl.bindTexture(gl.TEXTURE_CUBE_MAP, state.texB);
 
   const aspect = els.canvas.width / Math.max(1, els.canvas.height);
-  const tanHalfFov = Math.tan(((state.fov * Math.PI) / 180) * 0.5);
+  const effectiveFov = getEffectiveFov(aspect);
+  const tanHalfFov = Math.tan(((effectiveFov * Math.PI) / 180) * 0.5);
   gl.uniform1f(uniforms.aspect, aspect);
   gl.uniform1f(uniforms.tanHalfFov, tanHalfFov);
   gl.uniform1f(uniforms.yaw, (state.yaw * Math.PI) / 180);
@@ -500,24 +572,53 @@ function render(now) {
 }
 
 function bindEvents() {
-  // Pointer drag for panorama rotation
+  // Multi-touch pan & pinch-to-zoom for panorama rotation
+  const getPinchDistance = () => {
+    const pts = Array.from(activePointers.values());
+    if (pts.length < 2) return 0;
+    return Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+  };
+
   els.canvas.addEventListener('pointerdown', (e) => {
+    setToolsMenuOpen(false);
+    if (isCompactViewport() && !els.minimapPanel.classList.contains('collapsed')) {
+      setMinimapCollapsed(true);
+    }
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     state.isDragging = true;
-    state.lastX = e.clientX;
-    state.lastY = e.clientY;
     state.velYaw = 0;
     state.velPitch = 0;
+    if (activePointers.size === 2) {
+      lastPinchDist = getPinchDistance();
+    }
     els.canvas.setPointerCapture(e.pointerId);
   });
 
   els.canvas.addEventListener('pointermove', (e) => {
-    if (!state.isDragging) return;
-    const dx = e.clientX - state.lastX;
-    const dy = e.clientY - state.lastY;
-    state.lastX = e.clientX;
-    state.lastY = e.clientY;
+    const prev = activePointers.get(e.pointerId);
+    if (!prev) return;
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
-    const sens = state.fov / Math.max(window.innerHeight, 500);
+    if (activePointers.size >= 2) {
+      const dist = getPinchDistance();
+      if (lastPinchDist > 0) {
+        const delta = dist - lastPinchDist;
+        state.fov = clamp(state.fov - delta * 0.14, 38, 100);
+        updateViewMetaAndCone();
+      }
+      lastPinchDist = dist;
+      state.velYaw = 0;
+      state.velPitch = 0;
+      return;
+    }
+
+    const dx = e.clientX - prev.x;
+    const dy = e.clientY - prev.y;
+    const cssW = els.canvas.clientWidth || window.innerWidth;
+    const cssH = els.canvas.clientHeight || window.innerHeight;
+    const aspect = cssW / Math.max(1, cssH);
+    const effectiveFov = getEffectiveFov(aspect);
+    const sens = effectiveFov / Math.max(cssH, 500);
     const dYaw = -dx * sens * 1.15;
     const dPitch = dy * sens * 1.15;
     state.yaw += dYaw;
@@ -527,8 +628,19 @@ function bindEvents() {
     updateViewMetaAndCone();
   });
 
-  const endDrag = () => {
-    state.isDragging = false;
+  const endDrag = (e) => {
+    const wasMulti = activePointers.size >= 2;
+    activePointers.delete(e.pointerId);
+    if (activePointers.size < 2) {
+      lastPinchDist = 0;
+    }
+    if (wasMulti) {
+      state.velYaw = 0;
+      state.velPitch = 0;
+    }
+    if (activePointers.size === 0) {
+      state.isDragging = false;
+    }
   };
   els.canvas.addEventListener('pointerup', endDrag);
   els.canvas.addEventListener('pointercancel', endDrag);
@@ -544,8 +656,13 @@ function bindEvents() {
     { passive: false }
   );
 
-  // Keyboard arrows
+  // Keyboard arrows & Escape dismissal
   window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      setToolsMenuOpen(false);
+      els.replaceModal.classList.add('hidden');
+      return;
+    }
     if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
     const step = 4;
     if (e.key === 'ArrowLeft') {
@@ -604,15 +721,35 @@ function bindEvents() {
     setMode(btn.dataset.mode);
   });
 
-  // Minimap collapse toggle
-  els.minimapToggle.addEventListener('click', () => {
-    const collapsed = els.minimapPanel.classList.toggle('collapsed');
-    els.minimapToggle.textContent = collapsed ? '户型' : '收起';
-    els.minimapToggle.setAttribute('aria-expanded', String(!collapsed));
+  // Minimap collapse toggle (button + header tap)
+  els.minimapToggle.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setMinimapCollapsed(!els.minimapPanel.classList.contains('collapsed'));
   });
+
+  if (els.minimapHeader) {
+    els.minimapHeader.addEventListener('click', () => {
+      setMinimapCollapsed(!els.minimapPanel.classList.contains('collapsed'));
+    });
+  }
+
+  // Mobile tools menu toggle & outside-click dismissal
+  if (els.btnToolsToggle && els.topActions) {
+    els.btnToolsToggle.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setToolsMenuOpen(!els.topActions.classList.contains('open'));
+    });
+
+    document.addEventListener('click', (e) => {
+      if (!els.topActions.contains(e.target)) {
+        setToolsMenuOpen(false);
+      }
+    });
+  }
 
   // Reload textures from disk
   els.btnReload.addEventListener('click', async () => {
+    setToolsMenuOpen(false);
     if (!state.scene) return;
     await loadScene(state.scene.id, { keepCamera: true, cacheBust: String(Date.now()) });
     showToast('已从本地磁盘重新加载贴图');
@@ -620,6 +757,7 @@ function bindEvents() {
 
   // Replace face modal
   els.btnReplace.addEventListener('click', () => {
+    setToolsMenuOpen(false);
     els.replaceModal.classList.toggle('hidden');
   });
   els.replaceClose.addEventListener('click', () => {
@@ -651,6 +789,7 @@ function bindEvents() {
 
   // Export clean screenshot
   els.btnScreenshot.addEventListener('click', () => {
+    setToolsMenuOpen(false);
     const link = document.createElement('a');
     link.download = `${state.scene?.id || 'pano'}_${state.mode}_${Date.now()}.png`;
     link.href = els.canvas.toDataURL('image/png');
@@ -660,12 +799,15 @@ function bindEvents() {
 
   // Auto-rotate toggle
   els.btnAutoRotate.addEventListener('click', () => {
+    setToolsMenuOpen(false);
     state.autoRotate = !state.autoRotate;
     els.btnAutoRotate.classList.toggle('active', state.autoRotate);
+    els.btnToolsToggle?.classList.toggle('has-active', state.autoRotate);
   });
 
   // Reset camera
   els.btnReset.addEventListener('click', () => {
+    setToolsMenuOpen(false);
     if (!state.scene) return;
     state.yaw = state.scene.defaultYaw ?? 0;
     state.pitch = state.scene.defaultPitch ?? 0;
@@ -675,25 +817,47 @@ function bindEvents() {
     updateViewMetaAndCone();
   });
 
-  // Fullscreen toggle
-  els.btnFullscreen.addEventListener('click', async () => {
-    try {
-      if (!document.fullscreenElement) {
-        await document.documentElement.requestFullscreen();
-      } else {
-        await document.exitFullscreen();
+  // Fullscreen toggle (hide when unsupported, e.g. iOS Safari)
+  if (!supportsFullscreen) {
+    els.btnFullscreen.classList.add('hidden');
+  } else {
+    els.btnFullscreen.addEventListener('click', async () => {
+      setToolsMenuOpen(false);
+      try {
+        if (!getFullscreenElement()) {
+          const req = document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen;
+          await req.call(document.documentElement);
+        } else {
+          const exit = document.exitFullscreen || document.webkitExitFullscreen;
+          await exit.call(document);
+        }
+      } catch {
+        showToast('当前环境不支持全屏模式');
       }
-    } catch {
-      showToast('当前环境不支持全屏模式');
-    }
+    });
+    document.addEventListener('fullscreenchange', syncFullscreenButton);
+    document.addEventListener('webkitfullscreenchange', syncFullscreenButton);
+    syncFullscreenButton();
+  }
+
+  // Sync layout state when switching between compact and desktop viewports
+  compactMql.addEventListener('change', (e) => {
+    setToolsMenuOpen(false);
+    setMinimapCollapsed(e.matches);
+    resizeCanvas();
   });
 
   window.addEventListener('resize', resizeCanvas);
+  window.addEventListener('orientationchange', resizeCanvas);
+  window.visualViewport?.addEventListener('resize', resizeCanvas);
 }
 
 async function boot() {
   try {
     initWebGL();
+    if (isCompactViewport()) {
+      setMinimapCollapsed(true);
+    }
     const res = await fetch('scenes.json?t=' + Date.now());
     if (!res.ok) throw new Error(`无法读取 scenes.json (HTTP ${res.status})`);
     state.config = await res.json();
