@@ -543,6 +543,833 @@ func restoreShell(origDir: String, modDir: String, scene: String) {
     print("Restored shell for \(scene)")
 }
 
+func resizeImage(_ src: RGBImage, width: Int, height: Int) -> RGBImage {
+    var out = RGBImage(width: width, height: height)
+    let sxScale = width > 1 ? Double(src.width - 1) / Double(width - 1) : 0.0
+    let syScale = height > 1 ? Double(src.height - 1) / Double(height - 1) : 0.0
+    for y in 0..<height {
+        let fy = Double(y) * syScale
+        for x in 0..<width {
+            let fx = Double(x) * sxScale
+            let p = src.sampleBilinear(fx, fy)
+            out.set(x, y, p.0, p.1, p.2)
+        }
+    }
+    return out
+}
+
+func polishVanityB(_ path: String) {
+    var img = loadImage(path)
+    // Smoothly interpolate the faint 2px vertical seam at x=8..11 from x=7 and x=12
+    for y in 0..<img.height {
+        let pL = img.get(7, y)
+        let pR = img.get(12, y)
+        for x in 8...11 {
+            let t = Double(x - 7) / 5.0
+            let r = pL.0 * (1.0 - t) + pR.0 * t
+            let g = pL.1 * (1.0 - t) + pR.1 * t
+            let b = pL.2 * (1.0 - t) + pR.2 * t
+            img.set(x, y, r, g, b)
+        }
+    }
+    saveImage(img, path, quality: 0.94)
+    print("Polished faint left-edge vertical seam in \(path)")
+}
+
+func polishDining(backupDir: String, modDir: String) {
+    let fImg = loadImage("\(modDir)/f.jpg")
+    // Sample warm cream ceiling color from dining_hall/modified/f.jpg top-left (x=30..150, y=0..12)
+    var cr = 0.0, cg = 0.0, cb = 0.0, ccnt = 0.0
+    for y in 0..<12 {
+        for x in 30..<150 {
+            let p = fImg.get(x, y)
+            cr += p.0; cg += p.1; cb += p.2; ccnt += 1.0
+        }
+    }
+    cr /= ccnt; cg /= ccnt; cb /= ccnt
+
+    // 1. dining_hall/modified/d.jpg (start fresh from backup for idempotency)
+    var dImg = loadImage("\(backupDir)/d.jpg")
+    let origD = dImg
+    for y in 0..<dImg.height {
+        for x in 0..<dImg.width {
+            let p = origD.get(x, y)
+            let luma = (p.0 + p.1 + p.2) / 3.0
+            // Black dining-wall corner baseboard (bbox: x=0..148, y=226..319)
+            if x <= 155 && y >= 220 && y <= 325 && p.0 < 82 && p.1 < 82 && p.2 < 82 {
+                let darkFactor = 1.0 - smoothStep(52.0, 82.0, max(p.0, max(p.1, p.2)))
+                let shade = max(0.55, min(1.25, luma / 38.0))
+                let tr = 76.0 * shade
+                let tg = 45.0 * shade
+                let tb = 29.0 * shade
+                dImg.set(x, y,
+                         p.0 * (1.0 - darkFactor) + tr * darkFactor,
+                         p.1 * (1.0 - darkFactor) + tg * darkFactor,
+                         p.2 * (1.0 - darkFactor) + tb * darkFactor)
+                continue
+            }
+            // Cool-gray/beige lower chair leg tips (leg1 y=408..438, leg2 y=616..656)
+            // Floor around legs is ~156-184 luma; actual leg strokes are ~81-139 luma.
+            let inLeg1 = (x <= 116 && y >= 408 && y <= 438)
+            let inLeg2 = (x <= 118 && y >= 616 && y <= 658)
+            if (inLeg1 || inLeg2) && luma < 150.0 {
+                let legMask = 1.0 - smoothStep(134.0, 150.0, luma)
+                if legMask > 0.01 {
+                    let shade = max(0.55, min(1.12, luma / 112.0))
+                    let tr = 70.0 * shade
+                    let tg = 42.0 * shade
+                    let tb = 27.0 * shade
+                    dImg.set(x, y,
+                             p.0 * (1.0 - legMask) + tr * legMask,
+                             p.1 * (1.0 - legMask) + tg * legMask,
+                             p.2 * (1.0 - legMask) + tb * legMask)
+                }
+            }
+        }
+    }
+    saveImage(dImg, "\(modDir)/d.jpg", quality: 0.94)
+
+    // 2. dining_hall/modified/u.jpg (start fresh from backup for idempotency)
+    var uImg = loadImage("\(backupDir)/u.jpg")
+    let origU = uImg
+    // Find exact beam diagonal edge: white soffit ends around y = 868 - (x / 175) * 118
+    // Keep x <= 200 (vanity ceiling zone stops right before the hallway ceiling molding)
+    for y in 740..<uImg.height {
+        for x in 0..<215 {
+            let beamY = 866.0 - (Double(x) / 175.0) * 118.0
+            let belowBeam = smoothStep(beamY - 5.0, beamY + 3.0, Double(y))
+            let rightFade = 1.0 - smoothStep(192.0, 212.0, Double(x))
+            let alpha = belowBeam * rightFade
+            if alpha <= 0.001 { continue }
+            // Preserve subtle spatial gradient matching the warm ceiling tone
+            let gx = Double(x) / 210.0
+            let gy = Double(y - 750) / 250.0
+            let targetR = cr + (gx - 0.5) * 6.0 - (gy - 0.5) * 4.0
+            let targetG = cg + (gx - 0.5) * 5.0 - (gy - 0.5) * 4.0
+            let targetB = cb + (gx - 0.5) * 4.0 - (gy - 0.5) * 3.0
+            let p = origU.get(x, y)
+            uImg.set(x, y,
+                     p.0 * (1.0 - alpha) + targetR * alpha,
+                     p.1 * (1.0 - alpha) + targetG * alpha,
+                     p.2 * (1.0 - alpha) + targetB * alpha)
+        }
+    }
+    saveImage(uImg, "\(modDir)/u.jpg", quality: 0.94)
+    print(String(format: "Polished dining_hall d.jpg & u.jpg (ceiling target RGB=%.1f,%.1f,%.1f)", cr, cg, cb))
+}
+
+func synthBathBD(origDir: String, modDir: String, limestoneRefPath: String) {
+    let ref = loadImage(limestoneRefPath)
+    let ob = loadImage("\(origDir)/b.jpg")
+    let od = loadImage("\(origDir)/d.jpg")
+    let mf = loadImage("\(modDir)/f.jpg")
+    let ml = loadImage("\(modDir)/l.jpg")
+    let mr = loadImage("\(modDir)/r.jpg")
+    let mu = loadImage("\(modDir)/u.jpg")
+
+    // Measure average RGB of interior limestone patch from ref (strictly grout-free: x=40..520, y=150..430)
+    var refR = 0.0, refG = 0.0, refB = 0.0, refC = 0.0
+    for y in 150..<430 {
+        for x in 40..<520 {
+            let p = ref.get(x, y)
+            refR += p.0; refG += p.1; refB += p.2; refC += 1.0
+        }
+    }
+    refR /= refC; refG /= refC; refB /= refC
+
+    // Sample seamless grout-free interior limestone tile region (x: 40..520, y: 150..430) with mirror tiling
+    func sampleLimestone(_ x: Int, _ y: Int) -> (Double, Double, Double) {
+        let tw = 480, th = 280
+        var mx = x % (tw * 2); if mx < 0 { mx += tw * 2 }
+        if mx >= tw { mx = tw * 2 - 1 - mx }
+        var my = y % (th * 2); if my < 0 { my += th * 2 }
+        if my >= th { my = th * 2 - 1 - my }
+        return ref.get(40 + mx, 150 + my)
+    }
+
+    // 1. Synthesize bathroom_public/modified/b.jpg
+    let w = ob.width, h = ob.height
+    var mb = RGBImage(width: w, height: h)
+    // Smooth edge profiles from neighboring modified faces (r.R touches b.L, l.L touches b.R, u.T touches b.T)
+    func rowProfile(_ img: RGBImage, colStart: Int, colEnd: Int) -> [(Double, Double, Double)] {
+        var raw = [(Double, Double, Double)](repeating: (0, 0, 0), count: h)
+        for y in 0..<h {
+            var sr = 0.0, sg = 0.0, sb = 0.0, c = 0.0
+            for x in colStart...colEnd {
+                let p = img.get(x, y)
+                sr += p.0; sg += p.1; sb += p.2; c += 1.0
+            }
+            raw[y] = (sr / c, sg / c, sb / c)
+        }
+        var out = raw
+        let r = 24
+        for y in 0..<h {
+            let lo = max(0, y - r), hi = min(h - 1, y + r)
+            var sr = 0.0, sg = 0.0, sb = 0.0
+            for j in lo...hi { sr += raw[j].0; sg += raw[j].1; sb += raw[j].2 }
+            let n = Double(hi - lo + 1)
+            out[y] = (sr / n, sg / n, sb / n)
+        }
+        return out
+    }
+    func colProfile(_ img: RGBImage, rowStart: Int, rowEnd: Int) -> [(Double, Double, Double)] {
+        var raw = [(Double, Double, Double)](repeating: (0, 0, 0), count: w)
+        for x in 0..<w {
+            var sr = 0.0, sg = 0.0, sb = 0.0, c = 0.0
+            for y in rowStart...rowEnd {
+                let p = img.get(x, y)
+                sr += p.0; sg += p.1; sb += p.2; c += 1.0
+            }
+            raw[x] = (sr / c, sg / c, sb / c)
+        }
+        var out = raw
+        let r = 24
+        for x in 0..<w {
+            let lo = max(0, x - r), hi = min(w - 1, x + r)
+            var sr = 0.0, sg = 0.0, sb = 0.0
+            for j in lo...hi { sr += raw[j].0; sg += raw[j].1; sb += raw[j].2 }
+            let n = Double(hi - lo + 1)
+            out[x] = (sr / n, sg / n, sb / n)
+        }
+        return out
+    }
+    let leftProf = rowProfile(mr, colStart: w - 16, colEnd: w - 1)   // r.R -> b.L
+    let rightProf = rowProfile(ml, colStart: 0, colEnd: 15)          // l.L -> b.R
+    let topProf = colProfile(mu, rowStart: 0, rowEnd: 15)            // u.T -> b.T (reversed horizontally!)
+
+    // Detect original grout darkness map from ob (difference from local ±7px average)
+    var obRowAvg = [Double](repeating: 0.0, count: h)
+    for y in 0..<h {
+        var s = 0.0
+        for x in stride(from: 40, to: w - 40, by: 8) {
+            let p = ob.get(x, y)
+            s += (p.0 + p.1 + p.2) / 3.0
+        }
+        obRowAvg[y] = s / Double((w - 80) / 8)
+    }
+    var obColAvg = [Double](repeating: 0.0, count: w)
+    for x in 0..<w {
+        var s = 0.0
+        for y in stride(from: 40, to: h - 40, by: 8) {
+            let p = ob.get(x, y)
+            s += (p.0 + p.1 + p.2) / 3.0
+        }
+        obColAvg[x] = s / Double((h - 80) / 8)
+    }
+
+    for y in 0..<h {
+        let vy = Double(y) / Double(h - 1)
+        let topWeight = (1.0 - smoothStep(0.0, 0.25, vy))
+        // Local horizontal grout dip
+        let rLo = max(0, y - 6), rHi = min(h - 1, y + 6)
+        var rNb = 0.0
+        for j in rLo...rHi { if abs(j - y) > 2 { rNb += obRowAvg[j] } }
+        let rNbCnt = Double(max(1, (rHi - rLo + 1) - min(5, rHi - rLo + 1)))
+        let hDip = max(0.0, (rNb / rNbCnt) - obRowAvg[y])
+
+        for x in 0..<w {
+            let ux = Double(x) / Double(w - 1)
+            let pL = leftProf[y]
+            let pR = rightProf[y]
+            let pT = topProf[w - 1 - x]
+            let baseR = pL.0 * (1.0 - ux) + pR.0 * ux
+            let baseG = pL.1 * (1.0 - ux) + pR.1 * ux
+            let baseB = pL.2 * (1.0 - ux) + pR.2 * ux
+            let tR = baseR * (1.0 - topWeight) + pT.0 * topWeight
+            let tG = baseG * (1.0 - topWeight) + pT.1 * topWeight
+            let tB = baseB * (1.0 - topWeight) + pT.2 * topWeight
+
+            let tex = sampleLimestone(x + 120, y + 90)
+            // Keep matte limestone subtle organic variation (±10 RGB max)
+            let dr = (tex.0 - refR) * 0.72
+            let dg = (tex.1 - refG) * 0.72
+            let db = (tex.2 - refB) * 0.72
+
+            // Local vertical grout dip
+            let cLo = max(0, x - 6), cHi = min(w - 1, x + 6)
+            var cNb = 0.0
+            for j in cLo...cHi { if abs(j - x) > 2 { cNb += obColAvg[j] } }
+            let cNbCnt = Double(max(1, (cHi - cLo + 1) - min(5, cHi - cLo + 1)))
+            let vDip = max(0.0, (cNb / cNbCnt) - obColAvg[x])
+
+            let hOk = (y > 8 && y < h - 8 && hDip > 8.5) ? hDip : 0.0
+            let vOk = (x > 8 && x < w - 8 && vDip > 8.5) ? vDip : 0.0
+            let dip = max(hOk, vOk)
+            let groutDark = min(34.0, dip * 1.1)
+            mb.set(x, y, tR + dr - groutDark, tG + dg - groutDark * 1.03, tB + db - groutDark * 1.06)
+        }
+    }
+    saveImage(mb, "\(modDir)/b.jpg", quality: 0.94)
+
+    // 2. Synthesize bathroom_public/modified/d.jpg
+    var md = RGBImage(width: w, height: h)
+    // Measure average target warmth from mod/{f,l,r}.B bottom strips
+    func avgStrip(_ img: RGBImage, x0: Int, x1: Int, y0: Int, y1: Int) -> (Double, Double, Double) {
+        var sr = 0.0, sg = 0.0, sb = 0.0, c = 0.0
+        for y in y0...y1 {
+            for x in x0...x1 {
+                let p = img.get(x, y)
+                sr += p.0; sg += p.1; sb += p.2; c += 1.0
+            }
+        }
+        return (sr / c, sg / c, sb / c)
+    }
+    let fb = avgStrip(mf, x0: 100, x1: 700, y0: h - 30, y1: h - 5)
+    let lb = avgStrip(ml, x0: 100, x1: 900, y0: h - 30, y1: h - 5)
+    let rb = avgStrip(mr, x0: 100, x1: 350, y0: h - 30, y1: h - 5)
+    // Target floor tone: slightly brighter than lower wall shadow so floor stays airy & light!
+    let tgtR = (fb.0 + lb.0 + rb.0) / 3.0 + 18.0
+    let tgtG = (fb.1 + lb.1 + rb.1) / 3.0 + 18.0
+    let tgtB = (fb.2 + lb.2 + rb.2) / 3.0 + 18.0
+    let oc = avgStrip(od, x0: 200, x1: 600, y0: 400, y1: 800)
+    let gainR = tgtR / max(1.0, oc.0)
+    let gainG = tgtG / max(1.0, oc.1)
+    let gainB = tgtB / max(1.0, oc.2)
+
+    for y in 0..<h {
+        for x in 0..<w {
+            let p = od.get(x, y)
+            let luma = (p.0 + p.1 + p.2) / 3.0
+
+            // Far-right black bottom door frame/threshold (bbox: x=955..999, y=348..756)
+            if x >= 952 && y >= 344 && y <= 760 && p.0 < 78 && p.1 < 78 && p.2 < 78 {
+                let m = 1.0 - smoothStep(48.0, 78.0, max(p.0, max(p.1, p.2)))
+                let shade = max(0.60, min(1.25, luma / 36.0))
+                md.set(x, y,
+                       p.0 * (1.0 - m) + (78.0 * shade) * m,
+                       p.1 * (1.0 - m) + (47.0 * shade) * m,
+                       p.2 * (1.0 - m) + (30.0 * shade) * m)
+                continue
+            }
+            // Top black bidet sprayer hose (bbox: x=578..662, y=0..92)
+            if x >= 578 && x <= 662 && y <= 94 && luma < 115.0 {
+                let m = 1.0 - smoothStep(75.0, 115.0, luma)
+                let shade = max(0.60, min(1.30, luma / 52.0))
+                md.set(x, y,
+                       p.0 * (1.0 - m) + (166.0 * shade) * m,
+                       p.1 * (1.0 - m) + (142.0 * shade) * m,
+                       p.2 * (1.0 - m) + (98.0 * shade) * m)
+                continue
+            }
+            // White wall-hung toilet porcelain bowl (upper-right x>=705, y<=278, crisp bright porcelain)
+            var toiletKeep = 0.0
+            if x >= 705 && y <= 278 && luma > 165.0 {
+                let fx = smoothStep(705.0, 740.0, Double(x))
+                let fy = 1.0 - smoothStep(220.0, 278.0, Double(y))
+                toiletKeep = fx * fy * smoothStep(165.0, 186.0, luma)
+            }
+            // Convert cool marble to bright warm creamy off-white limestone
+            let warmR = p.0 * gainR
+            let warmG = p.1 * gainG
+            let warmB = p.2 * gainB
+            // Blend 30% matte limestone grain (keeps grout lines razor-crisp since dark lines stay dark)
+            let tex = sampleLimestone(x, y)
+            let texR = tex.0 * (tgtR / max(1.0, refR))
+            let texG = tex.1 * (tgtG / max(1.0, refG))
+            let texB = tex.2 * (tgtB / max(1.0, refB))
+            let notGrout = smoothStep(140.0, 175.0, luma)
+            let tb = 0.26 * notGrout * (1.0 - toiletKeep)
+            var outR = warmR * (1.0 - tb) + texR * tb
+            var outG = warmG * (1.0 - tb) + texG * tb
+            var outB = warmB * (1.0 - tb) + texB * tb
+            // Keep porcelain bowl clean bright warm-white
+            if toiletKeep > 0.01 {
+                let pR = min(244.0, p.0 * 1.12 + 4.0)
+                let pG = min(240.0, p.1 * 1.10 + 3.0)
+                let pB = min(234.0, p.2 * 1.07 + 2.0)
+                outR = outR * (1.0 - toiletKeep) + pR * toiletKeep
+                outG = outG * (1.0 - toiletKeep) + pG * toiletKeep
+                outB = outB * (1.0 - toiletKeep) + pB * toiletKeep
+            }
+            md.set(x, y, outR, outG, outB)
+        }
+    }
+    saveImage(md, "\(modDir)/d.jpg", quality: 0.94)
+    print(String(format: "Synthesized bathroom_public/modified/b.jpg & d.jpg (floor target RGB=%.1f,%.1f,%.1f, gain=%.3f,%.3f,%.3f)", tgtR, tgtG, tgtB, gainR, gainG, gainB))
+}
+
+func bilateralSmooth(_ src: RGBImage, x0: Int, x1: Int, y0: Int, y1: Int, radius: Int, sigmaColor: Double, maskFn: (Int, Int) -> Bool) -> RGBImage {
+    var out = src
+    let sc2 = 2.0 * sigmaColor * sigmaColor
+    let ss2 = 2.0 * Double(radius * radius) * 0.5
+    let cx0 = max(0, x0), cx1 = min(src.width - 1, x1)
+    let cy0 = max(0, y0), cy1 = min(src.height - 1, y1)
+    for y in cy0...cy1 {
+        for x in cx0...cx1 {
+            if !maskFn(x, y) { continue }
+            let cp = src.get(x, y)
+            var sr = 0.0, sg = 0.0, sb = 0.0, sw = 0.0
+            for dy in -radius...radius {
+                let ny = y + dy
+                if ny < 0 || ny >= src.height { continue }
+                for dx in -radius...radius {
+                    let nx = x + dx
+                    if nx < 0 || nx >= src.width { continue }
+                    if !maskFn(nx, ny) { continue }
+                    let np = src.get(nx, ny)
+                    let dr = np.0 - cp.0, dg = np.1 - cp.1, db = np.2 - cp.2
+                    let dc2 = (dr * dr + dg * dg + db * db) / 3.0
+                    let ds2 = Double(dx * dx + dy * dy)
+                    let w = exp(-dc2 / sc2 - ds2 / ss2)
+                    sr += np.0 * w; sg += np.1 * w; sb += np.2 * w; sw += w
+                }
+            }
+            if sw > 0.001 {
+                out.set(x, y, sr / sw, sg / sw, sb / sw)
+            }
+        }
+    }
+    return out
+}
+
+func inArch(_ x: Double, _ y: Double, x0: Double, x1: Double, yTop: Double, yBot: Double) -> Bool {
+    if x < x0 || x > x1 || y < yTop || y > yBot { return false }
+    let r = (x1 - x0) * 0.5
+    let cx = (x0 + x1) * 0.5
+    if y >= yTop + r { return true }
+    let dx = x - cx
+    let dy = y - (yTop + r)
+    return (dx * dx + dy * dy) <= (r * r)
+}
+
+func mapWalnutToCream(_ p: (Double, Double, Double), brightnessBoost: Double = 0.0) -> (Double, Double, Double) {
+    // Convert dark reddish-walnut grain into luminous low-saturation matte creamy off-white
+    // matching the lower shaker doors (~RGB 218, 206, 189) while preserving soft molding/shadow depth.
+    let luma = 0.299 * p.0 + 0.587 * p.1 + 0.114 * p.2
+    let norm = max(0.0, min(1.0, (luma - 22.0) / 145.0))
+    let cream = 158.0 + pow(norm, 0.65) * 62.0 + brightnessBoost
+    return (
+        min(238.0, cream * 1.032),
+        min(230.0, cream * 0.985),
+        min(216.0, cream * 0.910)
+    )
+}
+
+func isWalnutWood(_ p: (Double, Double, Double)) -> Bool {
+    let luma = (p.0 + p.1 + p.2) / 3.0
+    return luma > 16.0 && luma < 185.0 && (p.0 - p.2) > 22.0 && p.0 >= p.1 * 1.06 && p.1 >= p.2 * 1.06
+}
+
+func lightenSideboard(backupRoot: String) {
+    // 1. dining_hall/modified/b.jpg (always start fresh from backup)
+    let dbOrig = loadImage("\(backupRoot)/dining_hall/b.jpg")
+    var db = dbOrig
+    let w = db.width, h = db.height
+
+    // Build boolean mask of cream-painted upper cabinet & backsplash pixels so bilateral smooth preserves edges
+    var paintMask = [Bool](repeating: false, count: w * h)
+
+    for y in 196...567 {
+        for x in 594...967 {
+            let p = dbOrig.get(x, y)
+            let luma = (p.0 + p.1 + p.2) / 3.0
+
+            // Keep outer right black fridge strip untouched (fridge starts at x=967..969)
+            if x >= 967 && luma < 50.0 { continue }
+
+            // Slim walnut countertop (y: 556..567): keep as restrained unified walnut focal accent, gently lifted
+            if y >= 556 && y <= 567 {
+                if (p.0 - p.2) > 15.0 && luma < 165.0 {
+                    // Gently brighten & reduce harsh orange saturation to match sunlit dining table
+                    let nr = min(220.0, p.0 * 1.05 + 8.0)
+                    let ng = min(200.0, p.1 * 1.14 + 12.0)
+                    let nb = min(180.0, p.2 * 1.24 + 14.0)
+                    db.set(x, y, nr, ng, nb)
+                }
+                continue
+            }
+
+            // Preserve 2 natural arched rattan door inserts (gently brighten & de-orange slightly)
+            let inLeftArch = inArch(Double(x), Double(y), x0: 787.0, x1: 856.0, yTop: 219.0, yBot: 412.0)
+            let inRightArch = inArch(Double(x), Double(y), x0: 870.0, x1: 922.0, yTop: 219.0, yBot: 413.0)
+            if inLeftArch || inRightArch {
+                // Keep bright woven rattan crisp, gently lighten & cool slight orange cast
+                let nr = min(244.0, p.0 * 1.03 + 6.0)
+                let ng = min(236.0, p.1 * 1.08 + 10.0)
+                let nb = min(220.0, p.2 * 1.18 + 14.0)
+                db.set(x, y, nr, ng, nb)
+                continue
+            }
+
+            // Preserve tiny brass knobs (bright round dots near y=335..345 x=680..705, y=408..422 x=845..880)
+            let isBrassKnob = luma > 135.0 && (p.0 - p.2) > 45.0 && (
+                (y >= 332 && y <= 350 && x >= 675 && x <= 715) ||
+                (y >= 402 && y <= 426 && x >= 838 && x <= 888)
+            )
+            if isBrassKnob { continue }
+
+            // Open niche (x: 598..782, y: 353..433): lighten walnut walls/back to luminous cream, keep mugs/frame/LED strip
+            if x >= 598 && x <= 782 && y >= 353 && y <= 433 {
+                // LED strip glow right beneath top shelf (y: 365..373) stays bright warm-white
+                if y >= 364 && y <= 374 && luma > 165.0 { continue }
+                // Protect white/cream mugs (x: 604..706, y: 386..430) & picture frame (x: 716..765, y: 375..430)
+                let inMugs = (x >= 604 && x <= 708 && y >= 384 && y <= 431)
+                let inPic = (x >= 714 && x <= 768 && y >= 373 && y <= 431)
+                if inMugs && luma > 135.0 { continue }
+                if inPic && !(p.0 > p.2 + 52.0 && luma < 155.0) { continue }
+                // Lighten orange/dark walnut niche back & side walls
+                if isWalnutWood(p) || (luma < 185.0 && (p.0 - p.2) > 18.0) {
+                    let c = mapWalnutToCream(p, brightnessBoost: 14.0)
+                    db.set(x, y, c.0, c.1, c.2)
+                    paintMask[y * w + x] = true
+                }
+                continue
+            }
+
+            // Backsplash zone (y: 435..555): convert ALL orange-brown walnut backsplash to bright luminous cream
+            if y >= 435 && y <= 555 {
+                let chroma = p.0 - p.2
+                // Black rail socket bar & switches: strictly dark neutral metal inside x: 684..828, y: 478..503
+                if x >= 684 && x <= 828 && y >= 478 && y <= 503 && luma < 68.0 { continue }
+                // Pink flowers + green leaves + white ceramic vase (x: 604..684, y: 448..556)
+                if x >= 604 && x <= 684 && y >= 448 && y <= 556 {
+                    let isPink = p.0 > 145.0 && (p.0 - p.1) > 16.0 && p.2 > p.1 * 0.72
+                    let isGreenLeaf = p.1 >= p.0 * 0.88 && p.1 > p.2 + 3.0 && luma < 155.0
+                    let isVase = y >= 496 && x >= 622 && x <= 672 && chroma < 38.0
+                    let isBrightFlower = y < 502 && luma > 150.0 && chroma < 54.0
+                    if isPink || isGreenLeaf || isVase || isBrightFlower { continue }
+                }
+                // Cream electric kettle (x: 778..836, y: 506..556)
+                if x >= 778 && x <= 836 && y >= 506 && y <= 556 && (chroma < 32.0 || luma < 50.0) { continue }
+                // Coffee machine (x: 840..932, y: 476..556): keep neutral metal/cream/black, NOT brown wood behind it
+                if x >= 840 && x <= 932 && y >= 476 && y <= 556 && (chroma < 22.0 || (luma < 45.0 && chroma < 18.0)) { continue }
+                // Convert ALL remaining brown/orange wood backsplash pixels -> luminous warm matte cream
+                if chroma > 20.0 && p.0 > p.1 * 1.04 {
+                    let underLightBoost = (1.0 - smoothStep(435.0, 515.0, Double(y))) * 14.0
+                    let c = mapWalnutToCream(p, brightnessBoost: 12.0 + underLightBoost)
+                    db.set(x, y, c.0, c.1, c.2)
+                    paintMask[y * w + x] = true
+                }
+                continue
+            }
+
+            // Upper solid cabinet doors, arched surrounds, side panels & top trim (y: 196..434)
+            if y >= 196 && y <= 434 {
+                if isWalnutWood(p) || (luma < 155.0 && (p.0 - p.2) > 12.0) || (x >= 936 && x <= 966 && y <= 232 && luma < 165.0) {
+                    let c = mapWalnutToCream(p, brightnessBoost: 4.0)
+                    let seamFade = smoothStep(18.0, 38.0, luma)
+                    db.set(x, y, c.0 * (0.88 + 0.12 * seamFade), c.1 * (0.88 + 0.12 * seamFade), c.2 * (0.88 + 0.12 * seamFade))
+                    paintMask[y * w + x] = true
+                }
+            }
+        }
+    }
+
+    // Apply edge-preserving bilateral smooth on painted cabinet doors & backsplash to eliminate wood streaks
+    db = bilateralSmooth(db, x0: 594, x1: 967, y0: 196, y1: 556, radius: 3, sigmaColor: 16.0) { x, y in
+        paintMask[y * w + x]
+    }
+    saveImage(db, "pano-app/assets/scenes/dining_hall/modified/b.jpg", quality: 0.94)
+
+    // 2. kitchen/modified/l.jpg right-side sideboard (x: 700..855, y: 170..580)
+    let klOrig = loadImage("\(backupRoot)/kitchen/l.jpg")
+    var kl = klOrig
+    var klMask = [Bool](repeating: false, count: w * h)
+    for y in 165...575 {
+        for x in 695...854 {
+            let p = klOrig.get(x, y)
+            let luma = (p.0 + p.1 + p.2) / 3.0
+            // Skip right black fridge frame edge
+            if x >= 842 && luma < 75.0 { continue }
+            // Skip cream lower cabinet doors (already light)
+            if y >= 555 && luma > 160.0 { continue }
+            // Protect arched rattan inserts approx (perspective-foreshortened x: 750..826, y: 205..405)
+            let inRattan = (x >= 752 && x <= 824 && y >= 205 && y <= 398 && luma > 130.0 && (p.0 - p.2) > 48.0)
+            if inRattan {
+                kl.set(x, y, min(242.0, p.0 * 1.03 + 5.0), min(234.0, p.1 * 1.08 + 9.0), min(218.0, p.2 * 1.18 + 13.0))
+                continue
+            }
+            // Protect flowers/vase/kettle/coffee machine in lower backsplash (y: 465..555) via tight chroma check
+            if y >= 465 && y <= 555 {
+                let chroma = p.0 - p.2
+                let isPink = p.0 > 152.0 && (p.0 - p.1) > 18.0 && p.2 > p.1 * 0.72
+                let isGreen = p.1 >= p.0 * 0.88 && p.1 > p.2 + 3.0 && luma < 150.0
+                let isNeutralAppliance = (chroma < 28.0) || (luma < 64.0 && chroma < 28.0)
+                if isPink || isGreen || isNeutralAppliance { continue }
+            }
+            // Protect countertop slab edge (thin band around y=552..565) gently lifted
+            if y >= 552 && y <= 566 && isWalnutWood(p) {
+                kl.set(x, y, min(220.0, p.0 * 1.05 + 8.0), min(200.0, p.1 * 1.14 + 12.0), min(180.0, p.2 * 1.24 + 14.0))
+                continue
+            }
+            // Protect dining table chairs if any overlap left edge
+            if x < 725 && y > 475 { continue }
+            if isWalnutWood(p) || (y < 465 && luma < 145.0 && (p.0 - p.2) > 18.0) {
+                let c = mapWalnutToCream(p, brightnessBoost: 2.0)
+                kl.set(x, y, c.0, c.1, c.2)
+                klMask[y * w + x] = true
+            }
+        }
+    }
+    kl = bilateralSmooth(kl, x0: 695, x1: 854, y0: 165, y1: 556, radius: 2, sigmaColor: 16.0) { x, y in
+        klMask[y * w + x]
+    }
+    saveImage(kl, "pano-app/assets/scenes/kitchen/modified/l.jpg", quality: 0.94)
+
+    // 3. kitchen/modified/b.jpg right dining wall strip (x: 855..999) + black baseboard -> slim walnut
+    let kbOrig = loadImage("\(backupRoot)/kitchen/b.jpg")
+    var kb = kbOrig
+    for y in 0..<h {
+        for x in 855..<w {
+            let p = kbOrig.get(x, y)
+            let luma = (p.0 + p.1 + p.2) / 3.0
+            let fx = smoothStep(855.0, 862.0, Double(x))
+            // Black baseboard (y: 896..925) -> slim walnut
+            if y >= 895 && y <= 926 && luma < 72.0 {
+                let m = fx * (1.0 - smoothStep(48.0, 72.0, luma))
+                let shade = max(0.65, min(1.20, luma / 32.0))
+                kb.set(x, y, p.0 * (1.0 - m) + (82.0 * shade) * m, p.1 * (1.0 - m) + (50.0 * shade) * m, p.2 * (1.0 - m) + (33.0 * shade) * m)
+            } else if luma > 150.0 && y < 900 {
+                // Warm cold white wall gently to match bright creamy off-white dining wall
+                let nr = min(244.0, p.0 * 1.01 + 2.0)
+                let ng = min(238.0, p.1 * 0.985)
+                let nb = min(226.0, p.2 * 0.93)
+                kb.set(x, y, p.0 * (1.0 - fx) + nr * fx, p.1 * (1.0 - fx) + ng * fx, p.2 * (1.0 - fx) + nb * fx)
+            }
+        }
+    }
+    saveImage(kb, "pano-app/assets/scenes/kitchen/modified/b.jpg", quality: 0.94)
+    print("Lightened sideboard in dining_hall/b.jpg, kitchen/l.jpg, and updated kitchen/b.jpg right wall strip")
+}
+
+func syncLivingL(backupRoot: String, diningLPath: String) {
+    let orig = loadImage("\(backupRoot)/living_room/l.jpg")
+    let dl = loadImage(diningLPath)
+    var out = orig
+    let w = orig.width, h = orig.height
+    var mask = [Bool](repeating: false, count: w * h)
+
+    // 1. Guest bathroom dry vanity entrance & dining pillar (x: 580..838, y: 352..620)
+    // 1a. Warm cold stark-white dining pillar & vanity walls gently to bright low-saturation creamy off-white
+    for y in 352...618 {
+        let fy = smoothStep(352.0, 360.0, Double(y)) * (1.0 - smoothStep(614.0, 620.0, Double(y)))
+        for x in 580...838 {
+            let fx = smoothStep(580.0, 592.0, Double(x)) * (1.0 - smoothStep(828.0, 838.0, Double(x)))
+            let p = orig.get(x, y)
+            let luma = (p.0 + p.1 + p.2) / 3.0
+            let sat = max(p.0, max(p.1, p.2)) - min(p.0, min(p.1, p.2))
+            // Only shift cool bright whites/grays (skip dark frames, brown vanity cabinet, green plant)
+            if luma > 150.0 && sat < 26.0 {
+                let a = fx * fy
+                let nr = min(244.0, p.0 * 1.015 + 3.0)
+                let ng = min(238.0, p.1 * 0.985 + 1.0)
+                let nb = min(225.0, p.2 * 0.918)
+                out.set(x, y, p.0 * (1.0 - a) + nr * a, p.1 * (1.0 - a) + ng * a, p.2 * (1.0 - a) + nb * a)
+            }
+        }
+    }
+
+    // 1b. Replace cold gray aluminum ceiling grid & square panel (x: 632..727, y: 354..413) with bright seamless warm-white flat ceiling
+    for y in 354...412 {
+        let gy = (Double(y) - 354.0) / 58.0
+        for x in 632...727 {
+            let gx = (Double(x) - 632.0) / 95.0
+            // Soft edge feather so soffit beam boundary looks crisp and natural
+            let edge = smoothStep(632.0, 637.0, Double(x)) * (1.0 - smoothStep(721.0, 727.0, Double(x)))
+                * smoothStep(354.0, 360.0, Double(y)) * (1.0 - smoothStep(405.0, 412.0, Double(y)))
+            if edge <= 0.01 { continue }
+            let baseR = 224.0 - gy * 10.0 + (gx - 0.5) * 4.0
+            let baseG = 216.0 - gy * 10.0 + (gx - 0.5) * 4.0
+            let baseB = 200.0 - gy * 9.0 + (gx - 0.5) * 3.0
+            // Tiny centered soft warm-white recessed round downlight at (683, 376)
+            let dx = (Double(x) - 683.0) / 6.5
+            let dy = (Double(y) - 376.0) / 4.2
+            let d2 = dx * dx + dy * dy
+            let glow = exp(-d2 * 0.14) * 14.0
+            let disc = 1.0 - smoothStep(0.75, 1.25, sqrt(d2))
+            let tr = min(255.0, baseR + glow + disc * 38.0)
+            let tg = min(255.0, baseG + glow * 0.92 + disc * 34.0)
+            let tb = min(255.0, baseB + glow * 0.72 + disc * 24.0)
+            let cur = out.get(x, y)
+            out.set(x, y, cur.0 * (1.0 - edge) + tr * edge, cur.1 * (1.0 - edge) + tg * edge, cur.2 * (1.0 - edge) + tb * edge)
+        }
+    }
+
+    // 1c. Recolor black bathroom door frame (633..682, 415..592) & handle -> slim American walnut & champagne brass
+    for y in 415...593 {
+        for x in 633...682 {
+            let p = orig.get(x, y)
+            let luma = (p.0 + p.1 + p.2) / 3.0
+            // Black door handle around (x: 660..677, y: 505..520)
+            if x >= 659 && x <= 677 && y >= 505 && y <= 520 && luma < 85.0 {
+                let m = 1.0 - smoothStep(52.0, 85.0, luma)
+                out.set(x, y, p.0 * (1.0 - m) + 178.0 * m, p.1 * (1.0 - m) + 150.0 * m, p.2 * (1.0 - m) + 104.0 * m)
+                continue
+            }
+            if luma < 105.0 {
+                let m = 1.0 - smoothStep(68.0, 105.0, luma)
+                let shade = max(0.75, min(1.25, luma / 42.0))
+                out.set(x, y, p.0 * (1.0 - m) + (88.0 * shade) * m, p.1 * (1.0 - m) + (55.0 * shade) * m, p.2 * (1.0 - m) + (36.0 * shade) * m)
+            } else if x >= 638 && x <= 676 && y >= 421 && y <= 588 {
+                // Warm cool gray fluted glass gently to match bright creamy glass
+                out.set(x, y, min(242.0, p.0 * 1.04 + 6.0), min(236.0, p.1 * 1.01 + 4.0), min(222.0, p.2 * 0.94))
+            }
+        }
+    }
+
+    // 1d. Recolor black fluted-glass partition frame (719..798, 361..517) -> slim American walnut
+    for y in 361...517 {
+        for x in 719...798 {
+            let p = orig.get(x, y)
+            let luma = (p.0 + p.1 + p.2) / 3.0
+            if luma < 105.0 {
+                let m = 1.0 - smoothStep(68.0, 105.0, luma)
+                let shade = max(0.75, min(1.25, luma / 42.0))
+                out.set(x, y, p.0 * (1.0 - m) + (88.0 * shade) * m, p.1 * (1.0 - m) + (55.0 * shade) * m, p.2 * (1.0 - m) + (36.0 * shade) * m)
+            } else if x >= 725 && x <= 792 && y >= 367 && y <= 510 {
+                out.set(x, y, min(244.0, p.0 * 1.03 + 4.0), min(238.0, p.1 * 1.00 + 2.0), min(224.0, p.2 * 0.93))
+            }
+        }
+    }
+
+    // 1e. Recolor harsh black baseboards (dining pillar & vanity wall) -> slim American walnut
+    for y in 588...619 {
+        for x in 593...837 {
+            let inPillar = (x >= 593 && x <= 641 && y >= 588 && y <= 618)
+            let inVanity = (x >= 724 && x <= 837 && y >= 598 && y <= 618)
+            if !inPillar && !inVanity { continue }
+            let p = orig.get(x, y)
+            let luma = (p.0 + p.1 + p.2) / 3.0
+            if luma < 95.0 {
+                let m = 1.0 - smoothStep(58.0, 95.0, luma)
+                let shade = max(0.72, min(1.22, luma / 38.0))
+                out.set(x, y, p.0 * (1.0 - m) + (86.0 * shade) * m, p.1 * (1.0 - m) + (53.0 * shade) * m, p.2 * (1.0 - m) + (35.0 * shade) * m)
+            }
+        }
+    }
+
+    // 2. Distant dining room (x: 440..610, y: 425..618)
+    // 2a. Cleanly erase dark linear dining pendant bar (x: 468..576, y: 430..441) via vertical background interpolation
+    for x in 466...578 {
+        let pTop = out.get(x, 428)
+        let pBot = out.get(x, 443)
+        for y in 429...442 {
+            let t = Double(y - 428) / 15.0
+            let bgR = pTop.0 * (1.0 - t) + pBot.0 * t
+            let bgG = pTop.1 * (1.0 - t) + pBot.1 * t
+            let bgB = pTop.2 * (1.0 - t) + pBot.2 * t
+            let edgeX = smoothStep(466.0, 470.0, Double(x)) * (1.0 - smoothStep(574.0, 578.0, Double(x)))
+            let cur = out.get(x, y)
+            out.set(x, y, cur.0 * (1.0 - edgeX) + bgR * edgeX, cur.1 * (1.0 - edgeX) + bgG * edgeX, cur.2 * (1.0 - edgeX) + bgB * edgeX)
+        }
+    }
+    // 2b. Composite crisp scaled 3-globe champagne-brass pendant over the dining table (centered at x=520, y=432)
+    // Sample directly from dining_hall/modified/l.jpg (globes live at x: 225..500, y: 265..345)
+    let dstW = 104, dstH = 30
+    let dstX0 = 468, dstY0 = 418
+    for dy in 0..<dstH {
+        for dx in 0..<dstW {
+            let fx = 222.0 + Double(dx) / Double(dstW - 1) * 282.0
+            let fy = 264.0 + Double(dy) / Double(dstH - 1) * 80.0
+            let sp = dl.sampleBilinear(fx, fy)
+            // Keep bright milk-white globes + slim champagne-brass horizontal rod, skip bright cream background wall
+            let isGlobe = sp.0 > 240.0 && sp.1 > 235.0 && sp.2 > 220.0
+            let isBrassRod = fy >= 266.0 && fy <= 284.0 && (sp.0 - sp.2) > 22.0 && sp.0 < 230.0
+            if !isGlobe && !isBrassRod { continue }
+            let tx = dstX0 + dx, ty = dstY0 + dy
+            let cur = out.get(tx, ty)
+            let a = isGlobe ? 0.92 : 0.78
+            out.set(tx, ty, cur.0 * (1.0 - a) + sp.0 * a, cur.1 * (1.0 - a) + sp.1 * a, cur.2 * (1.0 - a) + sp.2 * a)
+        }
+    }
+    // Draw clean slim champagne-brass rod & 2 hairline vertical suspension wires connecting to ceiling
+    for x in 482...558 {
+        let cur = out.get(x, 426)
+        out.set(x, 426, cur.0 * 0.25 + 178.0 * 0.75, cur.1 * 0.25 + 150.0 * 0.75, cur.2 * 0.25 + 104.0 * 0.75)
+    }
+    for y in 360...426 {
+        for wx in [487, 553] {
+            let cur = out.get(wx, y)
+            out.set(wx, y, cur.0 * 0.55 + 172.0 * 0.45, cur.1 * 0.55 + 146.0 * 0.45, cur.2 * 0.55 + 104.0 * 0.45)
+        }
+    }
+
+    // 2c. Recolor distant white marble dining table top (x: 454..582, y: 525..538) -> slim American walnut
+    // (Trimmed at x=582 so it never spills onto the white dining pillar!)
+    for y in 524...538 {
+        for x in 454...582 {
+            let p = orig.get(x, y)
+            let luma = (p.0 + p.1 + p.2) / 3.0
+            let sat = max(p.0, max(p.1, p.2)) - min(p.0, min(p.1, p.2))
+            if luma > 130.0 && luma < 245.0 && sat < 35.0 {
+                let shade = max(0.75, min(1.18, luma / 195.0))
+                out.set(x, y, 108.0 * shade, 70.0 * shade, 46.0 * shade)
+            }
+        }
+    }
+
+    // 2d. Distant chairs: left chair (x: 472..528, y: 536..584) -> muted olive-green; right chair (x: 538..582, y: 536..584) -> warm cream-white
+    for y in 536...585 {
+        for x in 472...528 {
+            let p = orig.get(x, y)
+            let luma = (p.0 + p.1 + p.2) / 3.0
+            if luma > 40.0 && luma < 148.0 && (p.0 - p.2) > 16.0 {
+                let shade = max(0.68, min(1.25, luma / 96.0))
+                out.set(x, y, 102.0 * shade, 108.0 * shade, 70.0 * shade)
+            }
+        }
+        for x in 538...582 {
+            let p = orig.get(x, y)
+            let luma = (p.0 + p.1 + p.2) / 3.0
+            let sat = max(p.0, max(p.1, p.2)) - min(p.0, min(p.1, p.2))
+            if luma > 105.0 && luma < 185.0 && sat < 28.0 {
+                out.set(x, y, min(232.0, p.0 * 1.12 + 24.0), min(224.0, p.1 * 1.10 + 22.0), min(208.0, p.2 * 1.06 + 18.0))
+            }
+        }
+    }
+    // Smooth the tiny horizontal smudge on the cream chair back (x: 544..574, y: 556..568)
+    for y in 555...569 {
+        let pTop = out.get(558, 551)
+        for x in 544...574 {
+            let cur = out.get(x, y)
+            let l = (cur.0 + cur.1 + cur.2) / 3.0
+            if l < 175.0 && l > 70.0 {
+                out.set(x, y, pTop.0 * 0.96, pTop.1 * 0.96, pTop.2 * 0.96)
+            }
+        }
+    }
+
+    // 3. Mid-ground left sideboard (x: 288..390, y: 350..532) -> match warm cream dining_hall/modified/b.jpg
+    for y in 350...532 {
+        for x in 288...390 {
+            let p = orig.get(x, y)
+            let luma = (p.0 + p.1 + p.2) / 3.0
+            let chroma = p.0 - p.2
+            // Protect arched rattan glimmer around (x: 342..365, y: 372..442)
+            if x >= 338 && x <= 368 && y >= 372 && y <= 442 && luma > 125.0 && chroma > 36.0 {
+                out.set(x, y, min(238.0, p.0 * 1.03 + 5.0), min(228.0, p.1 * 1.08 + 9.0), min(210.0, p.2 * 1.18 + 13.0))
+                continue
+            }
+            // Protect flowers/kettle/coffee machine in lower backsplash (y: 468..524) via tight color check
+            if y >= 468 && y <= 524 {
+                let isPink = p.0 > 148.0 && (p.0 - p.1) > 16.0 && p.2 > p.1 * 0.72
+                let isGreen = p.1 >= p.0 * 0.88 && p.1 > p.2 + 3.0 && luma < 150.0
+                if chroma < 16.0 || isPink || isGreen { continue }
+            }
+            // Slim walnut countertop (y: 522..532) gently lifted
+            if y >= 522 && y <= 532 && isWalnutWood(p) {
+                out.set(x, y, min(215.0, p.0 * 1.06 + 8.0), min(195.0, p.1 * 1.14 + 12.0), min(176.0, p.2 * 1.24 + 14.0))
+                continue
+            }
+            // Skip bright white ceiling right above sideboard top edge
+            if y < 362 && luma > 165.0 { continue }
+            // Heavy dark walnut upper doors + side panel + backsplash -> warm matte cream matching lower cabinet
+            if isWalnutWood(p) || (chroma > 18.0 && p.0 > p.1 * 1.04 && x >= 292 && x <= 386 && y >= 358 && y <= 521) {
+                let boost = (y >= 458 && y <= 521) ? 14.0 : 4.0
+                let c = mapWalnutToCream(p, brightnessBoost: boost)
+                out.set(x, y, c.0, c.1, c.2)
+                mask[y * w + x] = true
+            }
+        }
+    }
+    out = bilateralSmooth(out, x0: 288, x1: 390, y0: 350, y1: 524, radius: 2, sigmaColor: 16.0) { x, y in
+        mask[y * w + x]
+    }
+
+    saveImage(out, "pano-app/assets/scenes/living_room/modified/l.jpg", quality: 0.94)
+    print("Synced living_room/modified/l.jpg (vanity entrance, dining room, and lightened sideboard)")
+}
+
 func usage() -> Never {
     fputs("""
     Usage:
@@ -550,6 +1377,13 @@ func usage() -> Never {
       seam_tools project <scene_dir> <edited_img> <yaw_deg> <pitch_deg> <fov_deg> <x0> <y0> <x1> <y1> <feather>
       seam_tools restore-shell <orig_dir> <mod_dir> <scene>
       seam_tools harmonize <scene_dir> <band_px>
+      seam_tools resize <in_img> <out_jpg> <size>
+      seam_tools blend-rect <base_img> <overlay_img> <out_jpg> <x0> <y0> <x1> <y1> <feather> [invert]
+      seam_tools polish-vanity-b <b_jpg>
+      seam_tools polish-dining <backup_dir> <mod_dir>
+      seam_tools synth-bath-bd <orig_dir> <mod_dir> <limestone_ref_jpg>
+      seam_tools lighten-sideboard <backup_root>
+      seam_tools sync-living-l <backup_root> <dining_l_jpg>
       seam_tools audit <scene_dir> <label> <out_prefix>
     """, stderr)
     exit(1)
@@ -599,6 +1433,59 @@ case "harmonize":
     saveCubemap(cube, args[2], quality: 0.94)
     print("Harmonized \(args[2]) (band=\(band)px)")
 
+case "resize":
+    if args.count < 5 { usage() }
+    let img = loadImage(args[2])
+    let sz = Int(args[4])!
+    let out = resizeImage(img, width: sz, height: sz)
+    saveImage(out, args[3], quality: 0.94)
+    print("Resized \(args[2]) -> \(args[3]) (\(sz)x\(sz))")
+
+case "blend-rect":
+    if args.count < 10 { usage() }
+    let base = loadImage(args[2])
+    var overlay = loadImage(args[3])
+    if overlay.width != base.width || overlay.height != base.height {
+        overlay = resizeImage(overlay, width: base.width, height: base.height)
+    }
+    let outPath = args[4]
+    let x0 = Double(args[5])!
+    let y0 = Double(args[6])!
+    let x1 = Double(args[7])!
+    let y1 = Double(args[8])!
+    let feather = Double(args[9])!
+    let invert = args.count >= 11 && (args[10] == "1" || args[10].lowercased() == "true")
+    let w = Double(base.width - 1)
+    let h = Double(base.height - 1)
+    let result = blendFace(base: base, overlay: overlay) { x, y in
+        let sx = Double(x) / w
+        let sy = Double(y) / h
+        let m = cosineMaskBox(sx, sy, x0, y0, x1, y1, feather)
+        return invert ? (1.0 - m) : m
+    }
+    saveImage(result, outPath, quality: 0.94)
+    print("Blended rect (\(x0),\(y0))-(\(x1),\(y1)) f=\(feather) invert=\(invert) -> \(outPath)")
+
+case "polish-vanity-b":
+    if args.count < 3 { usage() }
+    polishVanityB(args[2])
+
+case "polish-dining":
+    if args.count < 4 { usage() }
+    polishDining(backupDir: args[2], modDir: args[3])
+
+case "synth-bath-bd":
+    if args.count < 5 { usage() }
+    synthBathBD(origDir: args[2], modDir: args[3], limestoneRefPath: args[4])
+
+case "lighten-sideboard":
+    if args.count < 3 { usage() }
+    lightenSideboard(backupRoot: args[2])
+
+case "sync-living-l":
+    if args.count < 4 { usage() }
+    syncLivingL(backupRoot: args[2], diningLPath: args[3])
+
 case "audit":
     if args.count < 4 { usage() }
     let cube = loadCubemap(args[2])
@@ -606,8 +1493,9 @@ case "audit":
     printAudit(cube, label: label)
     if args.count >= 5 {
         let prefix = args[4]
+        var views: [(String, Double, Double, Double)] = []
         if label.contains("living_room") {
-            let views: [(String, Double, Double, Double)] = [
+            views = [
                 ("ss1_rb_154_15", 154, 15, 95),
                 ("ss2_ceil_345_33", 345, 33, 95),
                 ("corner_fr", 45, -6, 88),
@@ -615,19 +1503,42 @@ case "audit":
                 ("corner_bl", 225, -8, 88),
                 ("seam_bd", 180, -45, 92),
             ]
-            for (tag, y, p, f) in views {
-                saveImage(extractView(cube, yawDeg: y, pitchDeg: p, fovDeg: f, width: 800, height: 800), "\(prefix)_\(tag).jpg", quality: 0.9)
-            }
-            print("Saved living_room audit views with prefix \(prefix)")
         } else if label.contains("dining_hall") {
-            let views: [(String, Double, Double, Double)] = [
-                ("ss3_150_14", 150, 14, 74),
+            views = [
+                ("corner_lf", 315, -4, 88),
+                ("seam_ld", 270, -45, 90),
+                ("seam_fu", 0, 42, 90),
+                ("corner_fr", 45, -4, 85),
                 ("corner_rb", 135, -2, 85),
             ]
+        } else if label.contains("vanity_alcove") {
+            views = [
+                ("corner_fr", 45, -2, 88),
+                ("corner_rb", 135, -2, 88),
+                ("corner_bl", 225, -2, 88),
+                ("corner_lf", 315, -2, 88),
+                ("ceil_fu", 0, 48, 92),
+                ("floor_fd", 0, -48, 92),
+            ]
+        } else if label.contains("bathroom_public") {
+            views = [
+                ("corner_fr", 45, -4, 88),
+                ("corner_rb", 135, -4, 88),
+                ("corner_bl", 225, -4, 88),
+                ("corner_lf", 315, -4, 88),
+                ("ceil_fu", 0, 45, 92),
+                ("floor_fd", 25, -48, 92),
+            ]
+        } else if label.contains("kitchen") {
+            views = [
+                ("corner_bl", 225, -8, 86),
+            ]
+        }
+        if !views.isEmpty {
             for (tag, y, p, f) in views {
                 saveImage(extractView(cube, yawDeg: y, pitchDeg: p, fovDeg: f, width: 800, height: 800), "\(prefix)_\(tag).jpg", quality: 0.9)
             }
-            print("Saved dining_hall audit views with prefix \(prefix)")
+            print("Saved \(label) audit views with prefix \(prefix)")
         }
     }
 

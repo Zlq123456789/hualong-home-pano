@@ -7,7 +7,7 @@
       "id": "dining_hall",
       "label": "客餐厅 · 餐边柜",
       "shortLabel": "餐边柜",
-      "description": "入户玄关、餐边柜、冰箱及餐厅区域（已应用奶油中古风 · A方案：藤编餐边柜 + 通顶胡桃木格栅隐形门 + 胡桃木斗柜）",
+      "description": "入户玄关、餐边柜、冰箱、餐厅与客卫外走廊区域（已应用确认版方案二餐边柜与浅奶白竖纹隐形门格栅墙：浅奶白上柜左门+开放格+水吧背板，保留胡桃木拱形藤编双门与台面；餐厅配浅奶白墙面、轻巧胡桃木餐桌、橄榄绿+奶白跳色餐椅及胡桃木长虹玻璃隔断）",
       "minimap": { "x": 51.0, "y": 39.2 },
       "defaultYaw": 205,
       "defaultPitch": -4,
@@ -16,7 +16,7 @@
       "variants": [
         {
           "id": "modified",
-          "label": "改造后（奶油中古风 · A方案）",
+          "label": "改造后（明亮轻中古风）",
           "path": "assets/scenes/dining_hall/modified"
         },
         {
@@ -30,7 +30,7 @@
       "id": "living_room",
       "label": "客餐厅 · 客厅",
       "shortLabel": "客厅",
-      "description": "客厅电视背景墙、沙发与落地窗阳台区域（已应用 A方案：中古黑皮沙发、通顶胡桃木格栅隐形门、胡桃木斗柜、茶几及6头奶白玻璃中古吊灯）",
+      "description": "客厅电视背景墙、沙发与阳台区域（已同步远景餐厅与客卫干区入口：无接缝防水平顶、胡桃木长虹玻璃门与隔断、胡桃木踢脚线、浅奶白墙面、3头奶白球餐厅吊灯与橄榄绿+奶白跳色餐椅；餐边柜已恢复原样）",
       "minimap": { "x": 46.0, "y": 67.2 },
       "defaultYaw": 0,
       "defaultPitch": -2,
@@ -53,7 +53,7 @@
       "id": "vanity_alcove",
       "label": "客餐厅 · 干区洗手台",
       "shortLabel": "干区",
-      "description": "公卫门外干湿分离洗手台区域（已同步电视墙改造）",
+      "description": "公卫门外干湿分离洗手台区域（明亮轻中古风：低饱和浅奶白哑光莱姆石砖、通亮暖白光与无接缝防水平顶、胡桃木柔弧背光镜、浅香槟拉丝黄铜水龙头、极简台面留白、胡桃木长虹玻璃门与隔断）",
       "minimap": { "x": 59.0, "y": 28.7 },
       "defaultYaw": 0,
       "defaultPitch": -2,
@@ -62,7 +62,7 @@
       "variants": [
         {
           "id": "modified",
-          "label": "改造后（全屋中古风同步）",
+          "label": "改造后（明亮轻中古风）",
           "path": "assets/scenes/vanity_alcove/modified"
         },
         {
@@ -153,13 +153,18 @@
       "id": "bathroom_public",
       "label": "公卫",
       "shortLabel": "公卫",
-      "description": "公共卫生间湿区淋浴空间",
+      "description": "公共卫生间湿区淋浴空间（明亮轻中古风：低饱和浅奶白哑光莱姆石砖、无接缝暖白防水平顶与奶白线性浴霸、浅香槟拉丝黄铜花洒/毛巾架/五金、胡桃木长虹玻璃门）",
       "minimap": { "x": 59.5, "y": 16.7 },
       "defaultYaw": 0,
       "defaultPitch": -4,
       "defaultFov": 80,
       "northOffset": 0,
       "variants": [
+        {
+          "id": "modified",
+          "label": "改造后（明亮轻中古风）",
+          "path": "assets/scenes/bathroom_public/modified"
+        },
         {
           "id": "original",
           "label": "原版效果",
