@@ -35,7 +35,7 @@
       "id": "living_room",
       "label": "客餐厅 · 客厅",
       "shortLabel": "客厅",
-      "description": "客厅电视背景墙、沙发与阳台区域（电视墙已对调为左矮长虹玻璃边柜+挂钟、右高书柜+绿植并去掉重复座钟；两侧深格栅墙改浅奶白，全屋统一 3500K–3800K 明亮暖白光，同步方案二餐边柜、餐厅及客卫干区入口）",
+      "description": "客厅电视背景墙、沙发与阳台区域（支持新版格栅电视柜·85寸与原方案电视柜双 Tab 切换；新版为左矮胡桃木五斗柜、中间格栅实木腿电视柜配85寸大屏电视、右高圆角开放书柜；两侧深格栅墙改浅奶白，全屋统一 3500K–3800K 明亮暖白光）",
       "minimap": { "x": 46.0, "y": 67.2 },
       "defaultYaw": 0,
       "defaultPitch": -2,
@@ -44,8 +44,13 @@
       "variants": [
         {
           "id": "modified",
-          "label": "改造后（明亮轻中古风）",
+          "label": "格栅电视柜·85寸",
           "path": "assets/scenes/living_room/modified"
+        },
+        {
+          "id": "prev_tv_cabinet",
+          "label": "原方案电视柜",
+          "path": "assets/scenes/living_room/prev_tv_cabinet"
         },
         {
           "id": "original",
