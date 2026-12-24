@@ -468,8 +468,8 @@ select:focus-visible {
 }
 
 .dot-neutral {
-  background: #f4e6cf;
-  box-shadow: 0 0 5px rgba(244, 230, 207, 0.6);
+  background: #ffc878;
+  box-shadow: 0 0 6px rgba(255, 200, 120, 0.75);
 }
 
 .dot-white {

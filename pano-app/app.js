@@ -792,7 +792,7 @@ function bindEvents() {
     state.lightMode = mode;
     updateLightUI();
     const labels = {
-      neutral: '自然光（3500K）',
+      neutral: '暖色灯（3500K）',
       white: '白色灯（5000K）',
       off: '关闭灯光（自然采光）',
     };
