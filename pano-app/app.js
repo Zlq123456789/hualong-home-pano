@@ -96,8 +96,6 @@ const els = {
   variantBar: document.getElementById('variant-bar'),
   roomSwitcher: document.getElementById('room-switcher'),
   viewMeta: document.getElementById('view-meta'),
-  topActions: document.getElementById('top-actions'),
-  btnToolsToggle: document.getElementById('btn-tools-toggle'),
   btnReload: document.getElementById('btn-reload'),
   btnReplace: document.getElementById('btn-replace'),
   btnScreenshot: document.getElementById('btn-screenshot'),
@@ -126,20 +124,7 @@ function setMinimapCollapsed(collapsed) {
   els.minimapToggle.textContent = collapsed ? '户型' : '收起';
   els.minimapToggle.setAttribute('aria-expanded', String(!collapsed));
   if (!collapsed && isCompactViewport()) {
-    setToolsMenuOpen(false);
     els.replaceModal.classList.add('hidden');
-  }
-}
-
-function setToolsMenuOpen(open) {
-  if (!els.topActions || !els.btnToolsToggle) return;
-  els.topActions.classList.toggle('open', open);
-  els.btnToolsToggle.setAttribute('aria-expanded', String(open));
-  if (open) {
-    els.replaceModal.classList.add('hidden');
-    if (isCompactViewport()) {
-      setMinimapCollapsed(true);
-    }
   }
 }
 
@@ -580,7 +565,6 @@ function bindEvents() {
   };
 
   els.canvas.addEventListener('pointerdown', (e) => {
-    setToolsMenuOpen(false);
     if (isCompactViewport() && !els.minimapPanel.classList.contains('collapsed')) {
       setMinimapCollapsed(true);
     }
@@ -659,7 +643,6 @@ function bindEvents() {
   // Keyboard arrows & Escape dismissal
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      setToolsMenuOpen(false);
       els.replaceModal.classList.add('hidden');
       return;
     }
@@ -733,23 +716,8 @@ function bindEvents() {
     });
   }
 
-  // Mobile tools menu toggle & outside-click dismissal
-  if (els.btnToolsToggle && els.topActions) {
-    els.btnToolsToggle.addEventListener('click', (e) => {
-      e.stopPropagation();
-      setToolsMenuOpen(!els.topActions.classList.contains('open'));
-    });
-
-    document.addEventListener('click', (e) => {
-      if (!els.topActions.contains(e.target)) {
-        setToolsMenuOpen(false);
-      }
-    });
-  }
-
   // Reload textures from disk
   els.btnReload.addEventListener('click', async () => {
-    setToolsMenuOpen(false);
     if (!state.scene) return;
     await loadScene(state.scene.id, { keepCamera: true, cacheBust: String(Date.now()) });
     showToast('已从本地磁盘重新加载贴图');
@@ -757,7 +725,6 @@ function bindEvents() {
 
   // Replace face modal
   els.btnReplace.addEventListener('click', () => {
-    setToolsMenuOpen(false);
     els.replaceModal.classList.toggle('hidden');
   });
   els.replaceClose.addEventListener('click', () => {
@@ -789,7 +756,6 @@ function bindEvents() {
 
   // Export clean screenshot
   els.btnScreenshot.addEventListener('click', () => {
-    setToolsMenuOpen(false);
     const link = document.createElement('a');
     link.download = `${state.scene?.id || 'pano'}_${state.mode}_${Date.now()}.png`;
     link.href = els.canvas.toDataURL('image/png');
@@ -799,15 +765,12 @@ function bindEvents() {
 
   // Auto-rotate toggle
   els.btnAutoRotate.addEventListener('click', () => {
-    setToolsMenuOpen(false);
     state.autoRotate = !state.autoRotate;
     els.btnAutoRotate.classList.toggle('active', state.autoRotate);
-    els.btnToolsToggle?.classList.toggle('has-active', state.autoRotate);
   });
 
   // Reset camera
   els.btnReset.addEventListener('click', () => {
-    setToolsMenuOpen(false);
     if (!state.scene) return;
     state.yaw = state.scene.defaultYaw ?? 0;
     state.pitch = state.scene.defaultPitch ?? 0;
@@ -822,7 +785,6 @@ function bindEvents() {
     els.btnFullscreen.classList.add('hidden');
   } else {
     els.btnFullscreen.addEventListener('click', async () => {
-      setToolsMenuOpen(false);
       try {
         if (!getFullscreenElement()) {
           const req = document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen;
@@ -842,7 +804,9 @@ function bindEvents() {
 
   // Sync layout state when switching between compact and desktop viewports
   compactMql.addEventListener('change', (e) => {
-    setToolsMenuOpen(false);
+    if (e.matches) {
+      els.replaceModal.classList.add('hidden');
+    }
     setMinimapCollapsed(e.matches);
     resizeCanvas();
   });

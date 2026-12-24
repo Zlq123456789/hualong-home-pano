@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>华龙学府 · 360° 全景本地预览</title>
-    <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="style.css?v=20261224-2" />
   </head>
   <body>
     <div id="app">
@@ -56,27 +56,12 @@
 
       <!-- Top-right Utility Controls -->
       <div id="top-actions" class="glass-panel">
-        <button
-          id="btn-tools-toggle"
-          class="tool-btn tools-toggle"
-          type="button"
-          aria-expanded="false"
-          aria-controls="top-actions-menu"
-          aria-label="展开工具菜单"
-        >
-          <svg class="tools-icon" viewBox="0 0 20 20" width="15" height="15" aria-hidden="true">
-            <path fill="currentColor" d="M3 5h14v1.8H3V5zm0 4.1h14v1.8H3V9.1zm0 4.1h14V15H3v-1.8z" />
-          </svg>
-          <span>工具</span>
-        </button>
-        <div id="top-actions-menu" class="top-actions-menu">
-          <button id="btn-reload" class="tool-btn" type="button" title="重新从磁盘加载当前场景贴图（改图后点此即时刷新）">刷新贴图</button>
-          <button id="btn-replace" class="tool-btn" type="button" title="选择本地图片替换某个立方体面实时预览">本地替换贴图</button>
-          <button id="btn-screenshot" class="tool-btn" type="button" title="导出当前无界面高清视角截图">导出截图</button>
-          <button id="btn-autorotate" class="tool-btn" type="button" title="开启/关闭自动旋转">自动旋转</button>
-          <button id="btn-reset" class="tool-btn" type="button" title="重置当前视角">重置视角</button>
-          <button id="btn-fullscreen" class="tool-btn" type="button" title="切换全屏">全屏</button>
-        </div>
+        <button id="btn-reload" class="tool-btn" type="button" title="重新从磁盘加载当前场景贴图（改图后点此即时刷新）">刷新贴图</button>
+        <button id="btn-replace" class="tool-btn" type="button" title="选择本地图片替换某个立方体面实时预览">本地替换贴图</button>
+        <button id="btn-screenshot" class="tool-btn" type="button" title="导出当前无界面高清视角截图">导出截图</button>
+        <button id="btn-autorotate" class="tool-btn" type="button" title="开启/关闭自动旋转">自动旋转</button>
+        <button id="btn-reset" class="tool-btn" type="button" title="重置当前视角">重置视角</button>
+        <button id="btn-fullscreen" class="tool-btn" type="button" title="切换全屏">全屏</button>
       </div>
 
       <!-- Hidden Popover for Local Face Replacement -->
@@ -116,6 +101,6 @@
       </footer>
     </div>
 
-    <script type="module" src="app.js"></script>
+    <script type="module" src="app.js?v=20261224-2"></script>
   </body>
 </html>

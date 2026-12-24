@@ -440,24 +440,13 @@ select:focus-visible {
   position: fixed;
   top: max(16px, var(--safe-top));
   right: max(16px, var(--safe-right));
-  padding: 5px;
-  max-width: 340px;
-  z-index: 25;
-}
-
-.tools-toggle {
-  display: none;
-}
-
-.tools-icon {
-  flex-shrink: 0;
-}
-
-.top-actions-menu {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 4px;
+  padding: 5px;
+  max-width: 340px;
+  z-index: 25;
 }
 
 .tool-btn {
@@ -667,7 +656,7 @@ select:focus-visible {
 
   #minimap-panel.collapsed {
     width: auto;
-    max-width: calc(100vw - 112px - var(--safe-left) - var(--safe-right));
+    max-width: calc(100vw - 24px - var(--safe-left) - var(--safe-right));
     padding: 5px 8px 5px 11px;
     border-radius: 999px;
   }
@@ -684,75 +673,9 @@ select:focus-visible {
     font-size: 12px;
   }
 
-  #top-actions {
-    top: calc(12px + var(--safe-top));
-    right: calc(12px + var(--safe-right));
-    padding: 4px;
-    max-width: none;
-    border-radius: 999px;
-    z-index: 29;
-  }
-
-  .tools-toggle {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    min-height: 32px;
-    padding: 5px 11px;
-    border-radius: 999px;
-    background: transparent;
-    border-color: transparent;
-    font-size: 12px;
-    font-weight: 500;
-  }
-
-  #top-actions.open .tools-toggle,
-  .tools-toggle.has-active {
-    background: rgba(216, 162, 110, 0.24);
-    border-color: rgba(216, 162, 110, 0.65);
-    color: #ffe3c4;
-  }
-
-  .top-actions-menu {
-    display: none;
-  }
-
-  #top-actions.open .top-actions-menu {
-    position: absolute;
-    top: calc(100% + 8px);
-    right: 0;
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 6px;
-    width: min(236px, calc(100vw - 24px));
-    padding: 8px;
-    background: rgba(24, 24, 28, 0.9);
-    border: 1px solid var(--glass-border);
-    backdrop-filter: var(--glass-blur);
-    -webkit-backdrop-filter: var(--glass-blur);
-    border-radius: var(--radius);
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
-  }
-
-  #top-actions.open .top-actions-menu .tool-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 38px;
-    padding: 8px 10px;
-    font-size: 13px;
-    text-align: center;
-  }
-
+  #top-actions,
   #replace-modal {
-    top: calc(64px + var(--safe-top));
-    left: calc(12px + var(--safe-left));
-    right: calc(12px + var(--safe-right));
-    width: auto;
-    max-width: 360px;
-    margin-inline: auto;
-    max-height: calc(100dvh - 140px - var(--safe-top) - var(--safe-bottom));
-    overflow-y: auto;
+    display: none !important;
   }
 
   #bottom-bar {
