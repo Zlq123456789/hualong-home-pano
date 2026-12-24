@@ -94,6 +94,7 @@
       "defaultPitch": -4,
       "defaultFov": 76,
       "northOffset": 0,
+      "lightingToggle": true,
       "variants": [
         {
           "id": "modified",
