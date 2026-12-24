@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>华龙学府 · 360° 全景本地预览</title>
-    <link rel="stylesheet" href="style.css?v=20261224-3" />
+    <link rel="stylesheet" href="style.css?v=20261224-4" />
   </head>
   <body>
     <div id="app">
@@ -54,16 +54,16 @@
           <button class="seg-btn" data-mode="original">原版效果</button>
           <button class="seg-btn" data-mode="split">360° 拉杆对比</button>
         </nav>
-        <div id="light-bar" class="glass-panel hidden" role="group" aria-label="客厅餐厅灯光色温切换">
+        <div id="light-bar" class="glass-panel hidden" role="group" aria-label="客厅餐厅灯光切换">
           <span class="light-bar-label">灯光</span>
-          <button class="light-btn" data-light="warm" type="button" title="3000K 温馨暖色光">
-            <span class="light-dot dot-warm"></span>暖色灯
-          </button>
           <button class="light-btn active" data-light="neutral" type="button" title="3500K 默认自然暖白光">
             <span class="light-dot dot-neutral"></span>自然光
           </button>
           <button class="light-btn" data-light="white" type="button" title="5000K 清透亮白光">
             <span class="light-dot dot-white"></span>白色灯
+          </button>
+          <button class="light-btn" data-light="off" type="button" title="关闭室内灯光（保留窗外自然采光）">
+            <span class="light-dot dot-off"></span>关闭灯光
           </button>
         </div>
       </div>
@@ -115,6 +115,6 @@
       </footer>
     </div>
 
-    <script type="module" src="app.js?v=20261224-3"></script>
+    <script type="module" src="app.js?v=20261224-4"></script>
   </body>
 </html>

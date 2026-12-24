@@ -30,32 +30,48 @@ uniform float u_yaw;
 uniform float u_pitch;
 uniform float u_split;
 uniform int u_compareMode;
-uniform float u_lightTemp;
+uniform float u_whiteAmt;
+uniform float u_lightsOff;
 
-vec3 applyLightingTemp(vec3 srgb, float temp) {
-  if (abs(temp) < 0.001) return srgb;
+vec3 applyLighting(vec3 srgb, float whiteAmt, float lightsOff) {
+  if (whiteAmt < 0.001 && lightsOff < 0.001) return srgb;
   vec3 lin = pow(max(srgb, 0.0), vec3(2.2));
   float lum = dot(lin, vec3(0.2126, 0.7152, 0.0722));
   float hi = smoothstep(0.42, 0.96, lum);
+  float warmChroma = max(lin.r - lin.b, 0.0);
 
-  if (temp < 0.0) {
-    // 3000K cozy warm golden-amber interior light
-    float t = -temp;
-    vec3 wb = mix(vec3(1.0), vec3(1.11, 0.985, 0.76), t);
-    vec3 warmLin = lin * wb * mix(1.0, 0.965, t);
-    // Soft warm highlight glow on ceiling coves, chandeliers, and glossy reflections
-    warmLin += vec3(0.052, 0.024, -0.014) * hi * t;
-    return pow(clamp(warmLin, 0.0, 1.0), vec3(1.0 / 2.2));
-  } else {
+  vec3 outLin = lin;
+
+  if (whiteAmt > 0.001) {
     // 5000K crisp bright daylight-white LED light
-    float t = temp;
     // Preserve rich warm American black walnut wood tone while neutralizing yellow cast on walls/ceiling/floor
     float woodMask = smoothstep(0.04, 0.24, lin.r - lin.b) * (1.0 - smoothstep(0.32, 0.62, lum));
-    vec3 wb = mix(vec3(1.0), vec3(0.93, 1.01, 1.21), t * (1.0 - 0.42 * woodMask));
-    vec3 coolLin = lin * wb * mix(1.0, 1.06, t);
-    coolLin += vec3(-0.008, 0.010, 0.036) * hi * t;
-    return pow(clamp(coolLin, 0.0, 1.0), vec3(1.0 / 2.2));
+    vec3 wb = mix(vec3(1.0), vec3(0.93, 1.01, 1.21), 1.0 - 0.42 * woodMask);
+    vec3 whiteLin = lin * wb * 1.06;
+    whiteLin += vec3(-0.008, 0.010, 0.036) * hi;
+    outLin = mix(outLin, whiteLin, whiteAmt);
   }
+
+  if (lightsOff > 0.001) {
+    // Daytime natural-window ambient with indoor artificial warm lights switched off
+    float warmGlow = smoothstep(0.48, 0.92, lum) * smoothstep(0.14, 0.34, warmChroma);
+    float dayWindow = smoothstep(0.68, 0.94, lum) * (1.0 - smoothstep(0.03, 0.15, warmChroma));
+    float woodMask = smoothstep(0.03, 0.20, warmChroma) * (1.0 - smoothstep(0.24, 0.50, lum));
+
+    // Neutralize warm LED halo toward neutral luminance and gently dim lit warm fixtures
+    vec3 offLin = mix(lin, vec3(lum), 0.58 * warmGlow);
+    offLin *= mix(1.0, 0.78, warmGlow);
+
+    // Cool-neutral daytime ambient white balance & interior exposure reduction (windows stay brighter)
+    vec3 dayWb = mix(vec3(0.89, 0.96, 1.13), vec3(0.95, 0.98, 1.05), woodMask * 0.65);
+    offLin *= dayWb * mix(0.48, 0.85, dayWindow);
+
+    // Gentle shadow depth without crushing dark wood
+    offLin = pow(max(offLin, 0.0), vec3(mix(1.07, 1.02, woodMask)));
+    outLin = mix(outLin, offLin, lightsOff);
+  }
+
+  return pow(clamp(outLin, 0.0, 1.0), vec3(1.0 / 2.2));
 }
 
 void main() {
@@ -72,13 +88,13 @@ void main() {
     float screenX = v_uv.x * 0.5 + 0.5;
     if (screenX < u_split) {
       color = textureCube(u_cubeA, dir);
-      color.rgb = applyLightingTemp(color.rgb, u_lightTemp);
+      color.rgb = applyLighting(color.rgb, u_whiteAmt, u_lightsOff);
     } else {
       color = textureCube(u_cubeB, dir);
     }
   } else {
     color = textureCube(u_cubeA, dir);
-    color.rgb = applyLightingTemp(color.rgb, u_lightTemp);
+    color.rgb = applyLighting(color.rgb, u_whiteAmt, u_lightsOff);
   }
   gl_FragColor = color;
 }
@@ -89,9 +105,11 @@ const state = {
   scene: null,
   mode: 'modified', // variant id or 'split'
   activeVariantId: 'modified',
-  lightMode: 'neutral', // 'warm' | 'neutral' | 'white'
-  lightTemp: 0,
-  targetLightTemp: 0,
+  lightMode: 'neutral', // 'neutral' | 'white' | 'off'
+  whiteAmt: 0,
+  targetWhiteAmt: 0,
+  lightsOff: 0,
+  targetLightsOff: 0,
   yaw: 205, // degrees
   pitch: -4, // degrees
   fov: 74, // vertical FOV degrees
@@ -262,7 +280,8 @@ function initWebGL() {
     pitch: gl.getUniformLocation(program, 'u_pitch'),
     split: gl.getUniformLocation(program, 'u_split'),
     compareMode: gl.getUniformLocation(program, 'u_compareMode'),
-    lightTemp: gl.getUniformLocation(program, 'u_lightTemp'),
+    whiteAmt: gl.getUniformLocation(program, 'u_whiteAmt'),
+    lightsOff: gl.getUniformLocation(program, 'u_lightsOff'),
   };
 
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
@@ -469,12 +488,6 @@ function updateVariantUI() {
   });
 }
 
-function getLightTarget(mode) {
-  if (mode === 'warm') return -1.0;
-  if (mode === 'white') return 1.0;
-  return 0.0;
-}
-
 function updateLightUI() {
   const showLight = Boolean(state.scene?.lightingToggle);
   if (els.lightBar) {
@@ -483,7 +496,8 @@ function updateLightUI() {
       btn.classList.toggle('active', btn.dataset.light === state.lightMode);
     });
   }
-  state.targetLightTemp = showLight ? getLightTarget(state.lightMode) : 0.0;
+  state.targetWhiteAmt = showLight && state.lightMode === 'white' ? 1.0 : 0.0;
+  state.targetLightsOff = showLight && state.lightMode === 'off' ? 1.0 : 0.0;
 }
 
 function updateUIForScene() {
@@ -604,12 +618,19 @@ function render(now) {
   gl.uniform1f(uniforms.split, state.split);
   gl.uniform1i(uniforms.compareMode, hasComparison(state.scene) && state.mode === 'split' ? 1 : 0);
 
-  if (Math.abs(state.targetLightTemp - state.lightTemp) > 0.001) {
-    state.lightTemp += (state.targetLightTemp - state.lightTemp) * (1 - Math.exp(-dt * 12));
+  const k = 1 - Math.exp(-dt * 12);
+  if (Math.abs(state.targetWhiteAmt - state.whiteAmt) > 0.001) {
+    state.whiteAmt += (state.targetWhiteAmt - state.whiteAmt) * k;
   } else {
-    state.lightTemp = state.targetLightTemp;
+    state.whiteAmt = state.targetWhiteAmt;
   }
-  gl.uniform1f(uniforms.lightTemp, state.lightTemp);
+  if (Math.abs(state.targetLightsOff - state.lightsOff) > 0.001) {
+    state.lightsOff += (state.targetLightsOff - state.lightsOff) * k;
+  } else {
+    state.lightsOff = state.targetLightsOff;
+  }
+  gl.uniform1f(uniforms.whiteAmt, state.whiteAmt);
+  gl.uniform1f(uniforms.lightsOff, state.lightsOff);
 
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   requestAnimationFrame(render);
@@ -771,9 +792,9 @@ function bindEvents() {
     state.lightMode = mode;
     updateLightUI();
     const labels = {
-      warm: '暖色灯（3000K）',
       neutral: '自然光（3500K）',
       white: '白色灯（5000K）',
+      off: '关闭灯光（自然采光）',
     };
     showToast(`已切换为：${labels[mode] || mode}`, 1800);
   });
