@@ -13,6 +13,7 @@
       "defaultPitch": -4,
       "defaultFov": 74,
       "northOffset": 90,
+      "lightingToggle": true,
       "variants": [
         {
           "id": "modified",
@@ -41,6 +42,7 @@
       "defaultPitch": -2,
       "defaultFov": 78,
       "northOffset": 90,
+      "lightingToggle": true,
       "variants": [
         {
           "id": "modified",

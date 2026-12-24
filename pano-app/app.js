@@ -30,6 +30,33 @@ uniform float u_yaw;
 uniform float u_pitch;
 uniform float u_split;
 uniform int u_compareMode;
+uniform float u_lightTemp;
+
+vec3 applyLightingTemp(vec3 srgb, float temp) {
+  if (abs(temp) < 0.001) return srgb;
+  vec3 lin = pow(max(srgb, 0.0), vec3(2.2));
+  float lum = dot(lin, vec3(0.2126, 0.7152, 0.0722));
+  float hi = smoothstep(0.42, 0.96, lum);
+
+  if (temp < 0.0) {
+    // 3000K cozy warm golden-amber interior light
+    float t = -temp;
+    vec3 wb = mix(vec3(1.0), vec3(1.11, 0.985, 0.76), t);
+    vec3 warmLin = lin * wb * mix(1.0, 0.965, t);
+    // Soft warm highlight glow on ceiling coves, chandeliers, and glossy reflections
+    warmLin += vec3(0.052, 0.024, -0.014) * hi * t;
+    return pow(clamp(warmLin, 0.0, 1.0), vec3(1.0 / 2.2));
+  } else {
+    // 5000K crisp bright daylight-white LED light
+    float t = temp;
+    // Preserve rich warm American black walnut wood tone while neutralizing yellow cast on walls/ceiling/floor
+    float woodMask = smoothstep(0.04, 0.24, lin.r - lin.b) * (1.0 - smoothstep(0.32, 0.62, lum));
+    vec3 wb = mix(vec3(1.0), vec3(0.93, 1.01, 1.21), t * (1.0 - 0.42 * woodMask));
+    vec3 coolLin = lin * wb * mix(1.0, 1.06, t);
+    coolLin += vec3(-0.008, 0.010, 0.036) * hi * t;
+    return pow(clamp(coolLin, 0.0, 1.0), vec3(1.0 / 2.2));
+  }
+}
 
 void main() {
   vec3 ray = normalize(vec3(v_uv.x * u_tanHalfFov * u_aspect, v_uv.y * u_tanHalfFov, 1.0));
@@ -45,11 +72,13 @@ void main() {
     float screenX = v_uv.x * 0.5 + 0.5;
     if (screenX < u_split) {
       color = textureCube(u_cubeA, dir);
+      color.rgb = applyLightingTemp(color.rgb, u_lightTemp);
     } else {
       color = textureCube(u_cubeB, dir);
     }
   } else {
     color = textureCube(u_cubeA, dir);
+    color.rgb = applyLightingTemp(color.rgb, u_lightTemp);
   }
   gl_FragColor = color;
 }
@@ -60,6 +89,9 @@ const state = {
   scene: null,
   mode: 'modified', // variant id or 'split'
   activeVariantId: 'modified',
+  lightMode: 'neutral', // 'warm' | 'neutral' | 'white'
+  lightTemp: 0,
+  targetLightTemp: 0,
   yaw: 205, // degrees
   pitch: -4, // degrees
   fov: 74, // vertical FOV degrees
@@ -94,6 +126,7 @@ const els = {
   minimapPins: document.getElementById('minimap-pins'),
   currentRoomLabel: document.getElementById('current-room-label'),
   variantBar: document.getElementById('variant-bar'),
+  lightBar: document.getElementById('light-bar'),
   roomSwitcher: document.getElementById('room-switcher'),
   viewMeta: document.getElementById('view-meta'),
   btnReload: document.getElementById('btn-reload'),
@@ -229,6 +262,7 @@ function initWebGL() {
     pitch: gl.getUniformLocation(program, 'u_pitch'),
     split: gl.getUniformLocation(program, 'u_split'),
     compareMode: gl.getUniformLocation(program, 'u_compareMode'),
+    lightTemp: gl.getUniformLocation(program, 'u_lightTemp'),
   };
 
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
@@ -435,9 +469,27 @@ function updateVariantUI() {
   });
 }
 
+function getLightTarget(mode) {
+  if (mode === 'warm') return -1.0;
+  if (mode === 'white') return 1.0;
+  return 0.0;
+}
+
+function updateLightUI() {
+  const showLight = Boolean(state.scene?.lightingToggle);
+  if (els.lightBar) {
+    els.lightBar.classList.toggle('hidden', !showLight);
+    els.lightBar.querySelectorAll('.light-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.light === state.lightMode);
+    });
+  }
+  state.targetLightTemp = showLight ? getLightTarget(state.lightMode) : 0.0;
+}
+
 function updateUIForScene() {
   els.currentRoomLabel.textContent = state.scene.label;
   updateVariantUI();
+  updateLightUI();
 
   document.querySelectorAll('.room-chip').forEach((chip) => {
     chip.classList.toggle('active', chip.dataset.id === state.scene.id);
@@ -551,6 +603,13 @@ function render(now) {
   gl.uniform1f(uniforms.pitch, (state.pitch * Math.PI) / 180);
   gl.uniform1f(uniforms.split, state.split);
   gl.uniform1i(uniforms.compareMode, hasComparison(state.scene) && state.mode === 'split' ? 1 : 0);
+
+  if (Math.abs(state.targetLightTemp - state.lightTemp) > 0.001) {
+    state.lightTemp += (state.targetLightTemp - state.lightTemp) * (1 - Math.exp(-dt * 12));
+  } else {
+    state.lightTemp = state.targetLightTemp;
+  }
+  gl.uniform1f(uniforms.lightTemp, state.lightTemp);
 
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   requestAnimationFrame(render);
@@ -704,6 +763,21 @@ function bindEvents() {
     setMode(btn.dataset.mode);
   });
 
+  // Living/dining lighting color-temperature buttons
+  els.lightBar?.addEventListener('click', (e) => {
+    const btn = e.target.closest('.light-btn');
+    if (!btn || !els.lightBar.contains(btn)) return;
+    const mode = btn.dataset.light;
+    state.lightMode = mode;
+    updateLightUI();
+    const labels = {
+      warm: '暖色灯（3000K）',
+      neutral: '自然光（3500K）',
+      white: '白色灯（5000K）',
+    };
+    showToast(`已切换为：${labels[mode] || mode}`, 1800);
+  });
+
   // Minimap collapse toggle (button + header tap)
   els.minimapToggle.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -757,7 +831,8 @@ function bindEvents() {
   // Export clean screenshot
   els.btnScreenshot.addEventListener('click', () => {
     const link = document.createElement('a');
-    link.download = `${state.scene?.id || 'pano'}_${state.mode}_${Date.now()}.png`;
+    const lightTag = state.scene?.lightingToggle ? `_${state.lightMode}` : '';
+    link.download = `${state.scene?.id || 'pano'}_${state.mode}${lightTag}_${Date.now()}.png`;
     link.href = els.canvas.toDataURL('image/png');
     link.click();
     showToast('已导出当前无界面视角截图');

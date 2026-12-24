@@ -177,7 +177,7 @@ select:focus-visible {
 /* Toast */
 #toast {
   position: fixed;
-  top: 76px;
+  top: 114px;
   left: 50%;
   transform: translateX(-50%);
   padding: 8px 16px;
@@ -374,32 +374,135 @@ select:focus-visible {
   opacity: 1;
 }
 
-/* Top-center variant comparison bar */
-#variant-bar {
+/* Top-center variant comparison & lighting stack */
+#top-center-stack {
   position: fixed;
   top: max(16px, var(--safe-top));
   left: 50%;
   transform: translateX(-50%);
   display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100vw - 560px);
+  z-index: 25;
+  pointer-events: none;
+}
+
+#top-center-stack > * {
+  pointer-events: auto;
+  max-width: 100%;
+}
+
+#variant-bar {
+  display: flex;
   align-items: center;
   gap: 4px;
   padding: 4px;
   border-radius: 999px;
-  max-width: calc(100vw - 560px);
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-x: contain;
   scroll-snap-type: x proximity;
   scrollbar-width: none;
-  z-index: 25;
 }
 
 #variant-bar::-webkit-scrollbar {
   display: none;
 }
 
+/* Living/dining lighting color-temperature bar */
+#light-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 4px 3px 10px;
+  border-radius: 999px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+#light-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.light-bar-label {
+  font-size: 11px;
+  color: var(--muted);
+  margin-right: 2px;
+  white-space: nowrap;
+}
+
+.light-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease, transform 0.12s ease;
+}
+
+.light-btn:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.light-btn:active {
+  transform: scale(0.96);
+}
+
+.light-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.dot-warm {
+  background: #ffbe63;
+  box-shadow: 0 0 7px rgba(255, 190, 99, 0.85);
+}
+
+.dot-neutral {
+  background: #f4e6cf;
+  box-shadow: 0 0 5px rgba(244, 230, 207, 0.6);
+}
+
+.dot-white {
+  background: #eef6ff;
+  box-shadow: 0 0 7px rgba(210, 232, 255, 0.9);
+}
+
+.light-btn[data-light="warm"].active {
+  background: linear-gradient(135deg, #f3be72, #e09a4a);
+  color: #1f160c;
+  font-weight: 600;
+}
+
+.light-btn[data-light="neutral"].active {
+  background: var(--accent);
+  color: #1c1612;
+  font-weight: 600;
+}
+
+.light-btn[data-light="white"].active {
+  background: #eef4ff;
+  color: #17202e;
+  font-weight: 600;
+  box-shadow: 0 0 12px rgba(215, 234, 255, 0.35);
+}
+
 @media (max-width: 1180px) and (min-width: 981px) {
-  #variant-bar {
+  #top-center-stack {
     max-width: calc(100vw - 32px);
     top: max(64px, calc(var(--safe-top) + 48px));
   }
@@ -633,7 +736,7 @@ select:focus-visible {
     max-width: 240px;
   }
 
-  #variant-bar {
+  #top-center-stack {
     top: auto;
     bottom: calc(74px + var(--safe-bottom));
     max-width: calc(100vw - 32px);
@@ -698,12 +801,22 @@ select:focus-visible {
     font-size: 12.5px;
   }
 
-  #variant-bar {
+  #top-center-stack {
     top: auto;
-    bottom: calc(70px + var(--safe-bottom));
+    bottom: calc(68px + var(--safe-bottom));
     max-width: calc(100vw - 20px - var(--safe-left) - var(--safe-right));
+    gap: 5px;
+  }
+
+  #variant-bar {
     padding: 4px;
     gap: 3px;
+  }
+
+  .light-btn {
+    min-height: 28px;
+    padding: 4px 10px;
+    font-size: 11.5px;
   }
 
   .seg-btn {
@@ -751,7 +864,8 @@ select:focus-visible {
     padding: 4px 6px;
   }
 
-  #variant-bar {
-    bottom: calc(64px + var(--safe-bottom));
+  #top-center-stack {
+    bottom: calc(60px + var(--safe-bottom));
+    gap: 4px;
   }
 }
