@@ -1370,6 +1370,424 @@ func syncLivingL(backupRoot: String, diningLPath: String) {
     print("Synced living_room/modified/l.jpg (vanity entrance, dining room, and lightened sideboard)")
 }
 
+private func smooth1DRGB(_ raw: [(Double, Double, Double)], radius: Int) -> [(Double, Double, Double)] {
+    let n = raw.count
+    var out = raw
+    for i in 0..<n {
+        let lo = max(0, i - radius)
+        let hi = min(n - 1, i + radius)
+        var sr = 0.0, sg = 0.0, sb = 0.0
+        for j in lo...hi {
+            sr += raw[j].0; sg += raw[j].1; sb += raw[j].2
+        }
+        let c = Double(hi - lo + 1)
+        out[i] = (sr / c, sg / c, sb / c)
+    }
+    return out
+}
+
+private func sampleTopEdgeProfile(_ img: RGBImage, reverse: Bool, rowStart: Int = 2, rowEnd: Int = 12, minLuma: Double = 155.0, smoothRadius: Int = 20) -> [(Double, Double, Double)] {
+    let w = img.width
+    var raw = [(Double, Double, Double)?](repeating: nil, count: w)
+    for i in 0..<w {
+        let sx = reverse ? (w - 1 - i) : i
+        var sr = 0.0, sg = 0.0, sb = 0.0, c = 0.0
+        for y in rowStart...min(rowEnd, img.height - 1) {
+            let p = img.get(sx, y)
+            if (p.0 + p.1 + p.2) / 3.0 >= minLuma {
+                sr += p.0; sg += p.1; sb += p.2; c += 1.0
+            }
+        }
+        if c > 0 {
+            raw[i] = (sr / c, sg / c, sb / c)
+        }
+    }
+    // Fill any gaps from nearest valid sample
+    var filled = [(Double, Double, Double)](repeating: (205, 198, 188), count: w)
+    var lastValid: (Double, Double, Double)? = nil
+    for i in 0..<w {
+        if let v = raw[i] {
+            lastValid = v
+            filled[i] = v
+        } else if let lv = lastValid {
+            filled[i] = lv
+        }
+    }
+    var nextValid: (Double, Double, Double)? = nil
+    for i in stride(from: w - 1, through: 0, by: -1) {
+        if let v = raw[i] {
+            nextValid = v
+        } else if raw[i] == nil {
+            if let nv = nextValid {
+                if lastValid == nil {
+                    filled[i] = nv
+                } else {
+                    filled[i] = ((filled[i].0 + nv.0) * 0.5, (filled[i].1 + nv.1) * 0.5, (filled[i].2 + nv.2) * 0.5)
+                }
+            }
+        }
+    }
+    return smooth1DRGB(filled, radius: smoothRadius)
+}
+
+private func boxBlurRGB(_ src: RGBImage, radius: Int) -> RGBImage {
+    let w = src.width, h = src.height
+    var horiz = [Double](repeating: 0.0, count: w * h * 3)
+    let d = Double(2 * radius + 1)
+    for y in 0..<h {
+        var sr = 0.0, sg = 0.0, sb = 0.0
+        for dx in -radius...radius {
+            let p = src.get(min(max(dx, 0), w - 1), y)
+            sr += p.0; sg += p.1; sb += p.2
+        }
+        for x in 0..<w {
+            let idx = (y * w + x) * 3
+            horiz[idx] = sr / d
+            horiz[idx + 1] = sg / d
+            horiz[idx + 2] = sb / d
+            let pOut = src.get(min(max(x - radius, 0), w - 1), y)
+            let pIn = src.get(min(max(x + radius + 1, 0), w - 1), y)
+            sr += pIn.0 - pOut.0
+            sg += pIn.1 - pOut.1
+            sb += pIn.2 - pOut.2
+        }
+    }
+    var out = RGBImage(width: w, height: h)
+    for x in 0..<w {
+        var sr = 0.0, sg = 0.0, sb = 0.0
+        for dy in -radius...radius {
+            let idx = (min(max(dy, 0), h - 1) * w + x) * 3
+            sr += horiz[idx]; sg += horiz[idx + 1]; sb += horiz[idx + 2]
+        }
+        for y in 0..<h {
+            out.set(x, y, sr / d, sg / d, sb / d)
+            let idxOut = (min(max(y - radius, 0), h - 1) * w + x) * 3
+            let idxIn = (min(max(y + radius + 1, 0), h - 1) * w + x) * 3
+            sr += horiz[idxIn] - horiz[idxOut]
+            sg += horiz[idxIn + 1] - horiz[idxOut + 1]
+            sb += horiz[idxIn + 2] - horiz[idxOut + 2]
+        }
+    }
+    return out
+}
+
+private func evalCoons(
+    u: Double,
+    v: Double,
+    top: (Double, Double, Double),
+    bot: (Double, Double, Double),
+    left: (Double, Double, Double),
+    right: (Double, Double, Double),
+    tl: (Double, Double, Double),
+    tr: (Double, Double, Double),
+    bl: (Double, Double, Double),
+    br: (Double, Double, Double)
+) -> (Double, Double, Double) {
+    let omU = 1.0 - u, omV = 1.0 - v
+    func ch(_ t: Double, _ b: Double, _ l: Double, _ r: Double, _ c00: Double, _ c10: Double, _ c01: Double, _ c11: Double) -> Double {
+        let linH = omU * l + u * r
+        let linV = omV * t + v * b
+        let bilin = omU * omV * c00 + u * omV * c10 + omU * v * c01 + u * v * c11
+        return linH + linV - bilin
+    }
+    return (
+        ch(top.0, bot.0, left.0, right.0, tl.0, tr.0, bl.0, br.0),
+        ch(top.1, bot.1, left.1, right.1, tl.1, tr.1, bl.1, br.1),
+        ch(top.2, bot.2, left.2, right.2, tl.2, tr.2, bl.2, br.2)
+    )
+}
+
+private func addRGB(_ a: (Double, Double, Double), _ b: (Double, Double, Double)) -> (Double, Double, Double) {
+    (a.0 + b.0, a.1 + b.1, a.2 + b.2)
+}
+
+private func subRGB(_ a: (Double, Double, Double), _ b: (Double, Double, Double)) -> (Double, Double, Double) {
+    (a.0 - b.0, a.1 - b.1, a.2 - b.2)
+}
+
+private func lerpRGB(_ a: (Double, Double, Double), _ b: (Double, Double, Double), _ t: Double) -> (Double, Double, Double) {
+    (a.0 * (1.0 - t) + b.0 * t, a.1 * (1.0 - t) + b.1 * t, a.2 * (1.0 - t) + b.2 * t)
+}
+
+private func clampDelta(_ v: Double, _ limit: Double) -> Double {
+    max(-limit, min(limit, v))
+}
+
+private func avgProfileSlice(_ prof: [(Double, Double, Double)], _ start: Int, _ end: Int) -> (Double, Double, Double) {
+    let lo = max(0, start), hi = min(prof.count - 1, end)
+    var sr = 0.0, sg = 0.0, sb = 0.0
+    for i in lo...hi { sr += prof[i].0; sg += prof[i].1; sb += prof[i].2 }
+    let c = Double(hi - lo + 1)
+    return (sr / c, sg / c, sb / c)
+}
+
+private func avgRectRGB(_ img: RGBImage, x0: Int, x1: Int, y0: Int, y1: Int, minLuma: Double = 0.0) -> (Double, Double, Double) {
+    var sr = 0.0, sg = 0.0, sb = 0.0, c = 0.0
+    for y in max(0, y0)...min(img.height - 1, y1) {
+        for x in max(0, x0)...min(img.width - 1, x1) {
+            let p = img.get(x, y)
+            if (p.0 + p.1 + p.2) / 3.0 >= minLuma {
+                sr += p.0; sg += p.1; sb += p.2; c += 1.0
+            }
+        }
+    }
+    return c > 0 ? (sr / c, sg / c, sb / c) : (200, 195, 185)
+}
+
+func fixCeilU(sceneType: String, backupUPath: String, modDir: String) {
+    let backupU = loadImage(backupUPath)
+    let fImg = loadImage("\(modDir)/f.jpg")
+    let bImg = loadImage("\(modDir)/b.jpg")
+    let rImg = loadImage("\(modDir)/r.jpg")
+    let lImg = loadImage("\(modDir)/l.jpg")
+    let w = backupU.width
+    let h = backupU.height
+
+    let topProf = sampleTopEdgeProfile(bImg, reverse: true)   // u.T <-> b.T reversed
+    let botProf = sampleTopEdgeProfile(fImg, reverse: false)  // u.B <-> f.T
+    let rightProf = sampleTopEdgeProfile(rImg, reverse: true) // u.R <-> r.T reversed
+    let leftProf = sampleTopEdgeProfile(lImg, reverse: false) // u.L <-> l.T
+
+    let blurU = boxBlurRGB(backupU, radius: 20)
+    var out = backupU
+
+    if sceneType == "dining_hall" {
+        // Region 1: Main living/hall ceiling (x: 334..999, y: 0..999)
+        let xStart1 = 334
+        let tl1 = topProf[xStart1]
+        let bl1 = botProf[xStart1]
+        let tr1 = lerpRGB(topProf[w - 1], rightProf[0], 0.5)
+        let br1 = lerpRGB(botProf[w - 1], rightProf[h - 1], 0.5)
+
+        var r1Top = topProf
+        var r1Bot = botProf
+        var r1Right = rightProf
+        for x in xStart1..<w {
+            let distR = Double(w - 1 - x)
+            if distR < 48.0 {
+                let s = 1.0 - smoothStep(0.0, 48.0, distR)
+                r1Top[x] = lerpRGB(r1Top[x], tr1, s)
+                r1Bot[x] = lerpRGB(r1Bot[x], br1, s)
+            }
+        }
+        for y in 0..<h {
+            let distT = Double(y)
+            let distB = Double(h - 1 - y)
+            if distT < 48.0 {
+                let s = 1.0 - smoothStep(0.0, 48.0, distT)
+                r1Right[y] = lerpRGB(r1Right[y], tr1, s)
+            }
+            if distB < 48.0 {
+                let s = 1.0 - smoothStep(0.0, 48.0, distB)
+                r1Right[y] = lerpRGB(r1Right[y], br1, s)
+            }
+        }
+
+        // Region 2: Dividing soffit beam & double-line ceiling molding (x: 177..333)
+        let beamTopTarget = avgProfileSlice(topProf, 205, 280)
+        let beamBotTarget = avgProfileSlice(botProf, 205, 280)
+        let beamTopBase = avgRectRGB(backupU, x0: 205, x1: 280, y0: 40, y1: 100, minLuma: 155.0)
+        let beamBotBase = avgRectRGB(backupU, x0: 205, x1: 280, y0: 880, y1: 940, minLuma: 155.0)
+        let dBeamTop = subRGB(beamTopTarget, beamTopBase)
+        let dBeamBot = subRGB(beamBotTarget, beamBotBase)
+        func deltaBeam(_ y: Int) -> (Double, Double, Double) {
+            lerpRGB(dBeamTop, dBeamBot, Double(y) / Double(h - 1))
+        }
+
+        // Region 3: Dining ceiling tray (x: 0..176, y: 0..624)
+        var rawLeftBase = [(Double, Double, Double)](repeating: (200, 195, 185), count: h)
+        for y in 0..<h {
+            rawLeftBase[y] = avgRectRGB(backupU, x0: 6, x1: 22, y0: max(0, y - 4), y1: min(h - 1, y + 4), minLuma: 155.0)
+        }
+        let smoothLeftBase = smooth1DRGB(rawLeftBase, radius: 18)
+        var dLeft = [(Double, Double, Double)](repeating: (0, 0, 0), count: h)
+        for y in 0..<h {
+            dLeft[y] = subRGB(leftProf[y], smoothLeftBase[y])
+        }
+        dLeft = smooth1DRGB(dLeft, radius: 16)
+
+        var rawTopBase = [(Double, Double, Double)](repeating: (200, 195, 185), count: w)
+        for x in 0..<180 {
+            rawTopBase[x] = avgRectRGB(backupU, x0: max(0, x - 4), x1: min(w - 1, x + 4), y0: 6, y1: 22, minLuma: 155.0)
+        }
+        let smoothTopBase = smooth1DRGB(rawTopBase, radius: 14)
+        var dTop = [(Double, Double, Double)](repeating: (0, 0, 0), count: w)
+        for x in 0..<180 {
+            dTop[x] = subRGB(topProf[x], smoothTopBase[x])
+        }
+        dTop = smooth1DRGB(dTop, radius: 12)
+
+        // Snap corner delta between dLeft[0] and dTop[0]
+        let dTL = lerpRGB(dLeft[0], dTop[0], 0.5)
+        let dTR = deltaBeam(0)
+        let dBL = dLeft[624]
+        let dBR = deltaBeam(624)
+        for x in 0...176 {
+            let ux = Double(x) / 176.0
+            if ux < 0.2 { dTop[x] = lerpRGB(dTL, dTop[x], smoothStep(0.0, 0.2, ux)) }
+            if ux > 0.8 { dTop[x] = lerpRGB(dTop[x], dTR, smoothStep(0.8, 1.0, ux)) }
+        }
+        for y in 0...624 {
+            let vy = Double(y) / 624.0
+            if vy < 0.12 { dLeft[y] = lerpRGB(dTL, dLeft[y], smoothStep(0.0, 0.12, vy)) }
+        }
+
+        // Fill all pixels cleanly
+        for y in 0..<h {
+            let v1 = Double(y) / Double(h - 1)
+            let left1 = lerpRGB(tl1, bl1, v1)
+            let dB = deltaBeam(y)
+            let origRow = backupU
+            for x in 0..<w {
+                let pOrig = origRow.get(x, y)
+                let pBlur = blurU.get(x, y)
+
+                // Compute Region 1 Coons color if x >= 330
+                var c1 = pOrig
+                if x >= xStart1 - 4 {
+                    let u1 = max(0.0, min(1.0, Double(x - xStart1) / Double(w - 1 - xStart1)))
+                    let base1 = evalCoons(u: u1, v: v1, top: r1Top[x], bot: r1Bot[x], left: left1, right: r1Right[y], tl: tl1, tr: tr1, bl: bl1, br: br1)
+                    let edgeFade = smoothStep(0.0, 24.0, Double(x - xStart1))
+                        * smoothStep(0.0, 24.0, Double(w - 1 - x))
+                        * smoothStep(0.0, 24.0, Double(y))
+                        * smoothStep(0.0, 24.0, Double(h - 1 - y))
+                    let gr = clampDelta(pOrig.0 - pBlur.0, 4.0 / 0.35) * 0.35 * edgeFade
+                    let gg = clampDelta(pOrig.1 - pBlur.1, 4.0 / 0.35) * 0.35 * edgeFade
+                    let gb = clampDelta(pOrig.2 - pBlur.2, 4.0 / 0.35) * 0.35 * edgeFade
+                    c1 = (base1.0 + gr, base1.1 + gg, base1.2 + gb)
+                }
+
+                // Compute Region 2 soffit+molding color
+                let c2 = addRGB(pOrig, dB)
+
+                if x >= xStart1 + 2 {
+                    out.set(x, y, c1.0, c1.1, c1.2)
+                } else if x >= xStart1 - 3 {
+                    let a = smoothStep(Double(xStart1 - 3), Double(xStart1 + 2), Double(x))
+                    let c = lerpRGB(c2, c1, a)
+                    out.set(x, y, c.0, c.1, c.2)
+                } else if x >= 177 {
+                    out.set(x, y, c2.0, c2.1, c2.2)
+                } else {
+                    // x: 0..176
+                    let beamY = 870.0 - (Double(x) / 175.0) * 130.0
+                    let ux = Double(x) / 176.0
+                    var cLeft = pOrig
+                    if y <= 624 {
+                        let vy = Double(y) / 624.0
+                        let dTray = evalCoons(u: ux, v: vy, top: dTop[x], bot: lerpRGB(dBL, dBR, ux), left: dLeft[y], right: deltaBeam(y), tl: dTL, tr: dTR, bl: dBL, br: dBR)
+                        cLeft = addRGB(pOrig, dTray)
+                    } else {
+                        let dMid = lerpRGB(dLeft[y], dB, smoothStep(0.0, 1.0, ux))
+                        cLeft = addRGB(pOrig, dMid)
+                    }
+                    // Below diagonal vanity beam: seamless cream vanity ceiling matching botProf & leftProf
+                    if Double(y) >= beamY - 5.0 {
+                        let belowA = smoothStep(beamY - 5.0, beamY + 3.0, Double(y))
+                        let vanBot = botProf[x]
+                        let vanLeft = leftProf[y]
+                        let vanR = botProf[195]
+                        let cVan = lerpRGB(vanLeft, lerpRGB(vanBot, vanR, Double(x) / 210.0), Double(x) / 195.0 * 0.6 + 0.4 * (Double(y) - 740.0) / 259.0)
+                        cLeft = lerpRGB(cLeft, cVan, belowA)
+                    }
+                    // Softly feather right edge of tray/beam sliver into x=177
+                    if x >= 174 {
+                        let fx = smoothStep(174.0, 177.0, Double(x))
+                        cLeft = lerpRGB(cLeft, c2, fx)
+                    }
+                    out.set(x, y, cLeft.0, cLeft.1, cLeft.2)
+                }
+            }
+        }
+        // Smooth vanity ceiling sliver right extension (x: 177..212 below beamY)
+        for y in 720..<h {
+            for x in 177..<212 {
+                let beamY = 870.0 - (Double(x) / 175.0) * 130.0
+                let belowA = smoothStep(beamY - 5.0, beamY + 3.0, Double(y))
+                let rightFade = 1.0 - smoothStep(192.0, 212.0, Double(x))
+                let alpha = belowA * rightFade
+                if alpha <= 0.001 { continue }
+                let pCur = out.get(x, y)
+                let cVan = lerpRGB(leftProf[y], botProf[x], 0.5 + 0.5 * Double(y - 720) / Double(h - 1 - 720))
+                let c = lerpRGB(pCur, cVan, alpha)
+                out.set(x, y, c.0, c.1, c.2)
+            }
+        }
+    } else if sceneType == "living_room" {
+        // Flat ceiling x: 0..932, double-line molding x: 933..999
+        let xEnd1 = 932
+        let tl1 = lerpRGB(topProf[0], leftProf[0], 0.5)
+        let bl1 = lerpRGB(botProf[0], leftProf[h - 1], 0.5)
+        let tr1 = topProf[xEnd1]
+        let br1 = botProf[xEnd1]
+
+        var r1Top = topProf
+        var r1Bot = botProf
+        var r1Left = leftProf
+        for x in 0...xEnd1 {
+            if x < 48 {
+                let s = 1.0 - smoothStep(0.0, 48.0, Double(x))
+                r1Top[x] = lerpRGB(r1Top[x], tl1, s)
+                r1Bot[x] = lerpRGB(r1Bot[x], bl1, s)
+            }
+        }
+        for y in 0..<h {
+            if y < 48 {
+                let s = 1.0 - smoothStep(0.0, 48.0, Double(y))
+                r1Left[y] = lerpRGB(r1Left[y], tl1, s)
+            }
+            if h - 1 - y < 48 {
+                let s = 1.0 - smoothStep(0.0, 48.0, Double(h - 1 - y))
+                r1Left[y] = lerpRGB(r1Left[y], bl1, s)
+            }
+        }
+
+        // Smooth delta for right molding strip (x: 933..999) matching r.T
+        var rawRightBase = [(Double, Double, Double)](repeating: (205, 200, 192), count: h)
+        for y in 0..<h {
+            rawRightBase[y] = avgRectRGB(backupU, x0: 980, x1: 998, y0: max(0, y - 4), y1: min(h - 1, y + 4), minLuma: 155.0)
+        }
+        let smoothRightBase = smooth1DRGB(rawRightBase, radius: 18)
+        var dRight = [(Double, Double, Double)](repeating: (0, 0, 0), count: h)
+        for y in 0..<h {
+            dRight[y] = subRGB(rightProf[y], smoothRightBase[y])
+        }
+        dRight = smooth1DRGB(dRight, radius: 16)
+
+        for y in 0..<h {
+            let v1 = Double(y) / Double(h - 1)
+            let right1 = lerpRGB(tr1, br1, v1)
+            let dR = dRight[y]
+            for x in 0..<w {
+                let pOrig = backupU.get(x, y)
+                let pBlur = blurU.get(x, y)
+                let c2 = addRGB(pOrig, dR)
+                if x <= xEnd1 + 3 {
+                    let u1 = max(0.0, min(1.0, Double(x) / Double(xEnd1)))
+                    let base1 = evalCoons(u: u1, v: v1, top: r1Top[x], bot: r1Bot[x], left: r1Left[y], right: right1, tl: tl1, tr: tr1, bl: bl1, br: br1)
+                    // Pure smooth matte ceiling (omit original/u.jpg high-frequency residual so old chandelier rings never ghost)
+                    let c1 = base1
+                    if x >= xEnd1 - 2 {
+                        let a = smoothStep(Double(xEnd1 - 2), Double(xEnd1 + 3), Double(x))
+                        let c = lerpRGB(c1, c2, a)
+                        out.set(x, y, c.0, c.1, c.2)
+                    } else {
+                        out.set(x, y, c1.0, c1.1, c1.2)
+                    }
+                } else {
+                    out.set(x, y, c2.0, c2.1, c2.2)
+                }
+            }
+        }
+    } else {
+        fputs("Unsupported scene_type for fix-ceil-u: \(sceneType)\n", stderr)
+        exit(1)
+    }
+
+    saveImage(out, "\(modDir)/u.jpg", quality: 0.94)
+    print("Fixed ceiling continuity for \(sceneType) -> \(modDir)/u.jpg")
+}
+
 func usage() -> Never {
     fputs("""
     Usage:
@@ -1384,6 +1802,7 @@ func usage() -> Never {
       seam_tools synth-bath-bd <orig_dir> <mod_dir> <limestone_ref_jpg>
       seam_tools lighten-sideboard <backup_root>
       seam_tools sync-living-l <backup_root> <dining_l_jpg>
+      seam_tools fix-ceil-u <scene_type> <backup_u_jpg> <mod_dir>
       seam_tools audit <scene_dir> <label> <out_prefix>
     """, stderr)
     exit(1)
@@ -1485,6 +1904,10 @@ case "lighten-sideboard":
 case "sync-living-l":
     if args.count < 4 { usage() }
     syncLivingL(backupRoot: args[2], diningLPath: args[3])
+
+case "fix-ceil-u":
+    if args.count < 5 { usage() }
+    fixCeilU(sceneType: args[2], backupUPath: args[3], modDir: args[4])
 
 case "audit":
     if args.count < 4 { usage() }
