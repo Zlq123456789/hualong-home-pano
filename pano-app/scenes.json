@@ -16,8 +16,13 @@
       "variants": [
         {
           "id": "modified",
-          "label": "改造后（明亮轻中古风）",
+          "label": "浅奶白餐边柜",
           "path": "assets/scenes/dining_hall/modified"
+        },
+        {
+          "id": "wood_sideboard",
+          "label": "全木餐边柜",
+          "path": "assets/scenes/dining_hall/wood_sideboard"
         },
         {
           "id": "original",

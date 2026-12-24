@@ -58,7 +58,8 @@ void main() {
 const state = {
   config: null,
   scene: null,
-  mode: 'modified', // 'modified' | 'original' | 'split'
+  mode: 'modified', // variant id or 'split'
+  activeVariantId: 'modified',
   yaw: 205, // degrees
   pitch: -4, // degrees
   fov: 74, // vertical FOV degrees
@@ -248,6 +249,13 @@ function hasComparison(scene) {
   return scene && scene.variants && scene.variants.length >= 2;
 }
 
+function getActiveDesignVariant(scene) {
+  if (!scene || !scene.variants?.length) return null;
+  const preferred = scene.variants.find((v) => v.id === state.activeVariantId && v.id !== 'original');
+  if (preferred) return preferred;
+  return scene.variants.find((v) => v.id !== 'original') || scene.variants[0];
+}
+
 async function loadScene(sceneId, { keepCamera = false, cacheBust = '' } = {}) {
   const scene = state.config.scenes.find((s) => s.id === sceneId);
   if (!scene) return;
@@ -265,11 +273,18 @@ async function loadScene(sceneId, { keepCamera = false, cacheBust = '' } = {}) {
 
   const canCompare = hasComparison(scene);
   if (canCompare) {
-    if (!['modified', 'original', 'split'].includes(state.mode)) {
-      state.mode = 'modified';
+    const hasCurrentMode = state.mode === 'split' || scene.variants.some((v) => v.id === state.mode);
+    if (!hasCurrentMode) {
+      state.mode = scene.variants[0].id;
+    }
+    const activeDesign = getActiveDesignVariant(scene);
+    state.activeVariantId = activeDesign ? activeDesign.id : scene.variants[0].id;
+    if (state.mode !== 'split' && state.mode !== 'original') {
+      state.activeVariantId = state.mode;
     }
   } else {
     state.mode = scene.variants[0].id;
+    state.activeVariantId = scene.variants[0].id;
   }
 
   updateUIForScene();
@@ -278,17 +293,18 @@ async function loadScene(sceneId, { keepCamera = false, cacheBust = '' } = {}) {
   try {
     const bust = cacheBust || String(Date.now());
     if (canCompare) {
-      const modVar = getVariant(scene, 'modified');
       const origVar = getVariant(scene, 'original');
-      if (state.mode === 'original') {
-        await uploadCubemap(state.texA, origVar.path, bust);
-        if (token !== state.loadToken) return;
-        await uploadCubemap(state.texB, origVar.path, bust);
-      } else {
+      if (state.mode === 'split') {
+        const designVar = getActiveDesignVariant(scene);
         await Promise.all([
-          uploadCubemap(state.texA, modVar.path, bust),
+          uploadCubemap(state.texA, designVar.path, bust),
           uploadCubemap(state.texB, origVar.path, bust),
         ]);
+      } else {
+        const selectedVar = getVariant(scene, state.mode);
+        await uploadCubemap(state.texA, selectedVar.path, bust);
+        if (token !== state.loadToken) return;
+        await uploadCubemap(state.texB, origVar.path, bust);
       }
     } else {
       await uploadCubemap(state.texA, scene.variants[0].path, bust);
@@ -305,24 +321,28 @@ async function loadScene(sceneId, { keepCamera = false, cacheBust = '' } = {}) {
 
 async function setMode(newMode) {
   if (!state.scene || !hasComparison(state.scene)) return;
+  if (newMode !== 'split' && newMode !== 'original') {
+    state.activeVariantId = newMode;
+  }
   state.mode = newMode;
   updateVariantUI();
 
   const token = ++state.loadToken;
   const bust = String(Date.now());
-  const modVar = getVariant(state.scene, 'modified');
   const origVar = getVariant(state.scene, 'original');
 
   setLoading(true, '正在切换方案…');
   try {
-    if (newMode === 'original') {
-      await uploadCubemap(state.texA, origVar.path, bust);
+    if (newMode === 'split') {
+      const designVar = getActiveDesignVariant(state.scene);
+      await Promise.all([
+        uploadCubemap(state.texA, designVar.path, bust),
+        uploadCubemap(state.texB, origVar.path, bust),
+      ]);
     } else {
-      await uploadCubemap(state.texA, modVar.path, bust);
+      const selectedVar = getVariant(state.scene, newMode);
+      await uploadCubemap(state.texA, selectedVar.path, bust);
       if (token !== state.loadToken) return;
-      if (newMode === 'split') {
-        await uploadCubemap(state.texB, origVar.path, bust);
-      }
     }
   } catch (err) {
     console.error(err);
@@ -339,14 +359,29 @@ function updateVariantUI() {
   els.variantBar.classList.toggle('hidden', !canCompare);
 
   if (canCompare) {
-    const modVar = getVariant(state.scene, 'modified');
-    const modBtn = els.variantBar.querySelector('.seg-btn[data-mode="modified"]');
-    if (modBtn && modVar) {
-      modBtn.textContent = modVar.label;
+    const frag = document.createDocumentFragment();
+    for (const v of state.scene.variants) {
+      const btn = document.createElement('button');
+      btn.className = `seg-btn${v.id === state.mode ? ' active' : ''}`;
+      btn.dataset.mode = v.id;
+      btn.textContent = v.label;
+      frag.appendChild(btn);
     }
-    els.variantBar.querySelectorAll('.seg-btn').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.mode === state.mode);
-    });
+    const splitBtn = document.createElement('button');
+    splitBtn.className = `seg-btn${state.mode === 'split' ? ' active' : ''}`;
+    splitBtn.dataset.mode = 'split';
+    splitBtn.textContent = '360° 拉杆对比';
+    frag.appendChild(splitBtn);
+    els.variantBar.replaceChildren(frag);
+
+    const designVar = getActiveDesignVariant(state.scene);
+    const origVar = getVariant(state.scene, 'original');
+    if (els.splitLabelLeft && designVar) {
+      els.splitLabelLeft.textContent = designVar.label;
+    }
+    if (els.splitLabelRight && origVar) {
+      els.splitLabelRight.textContent = origVar.label;
+    }
   }
 
   const showSplit = canCompare && state.mode === 'split';
@@ -562,9 +597,11 @@ function bindEvents() {
     }
   });
 
-  // Variant comparison buttons
-  els.variantBar.querySelectorAll('.seg-btn').forEach((btn) => {
-    btn.addEventListener('click', () => setMode(btn.dataset.mode));
+  // Variant comparison buttons (delegated for dynamic multi-variant tabs)
+  els.variantBar.addEventListener('click', (e) => {
+    const btn = e.target.closest('.seg-btn');
+    if (!btn || !els.variantBar.contains(btn)) return;
+    setMode(btn.dataset.mode);
   });
 
   // Minimap collapse toggle
