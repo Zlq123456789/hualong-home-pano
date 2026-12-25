@@ -1,0 +1,235 @@
+{
+  "title": "华龙学府 · 360° 全景本地预览",
+  "initialScene": "dining_hall",
+  "floorplan": "assets/floorplan.png",
+  "scenes": [
+    {
+      "id": "dining_hall",
+      "label": "客餐厅 · 餐边柜",
+      "shortLabel": "餐边柜",
+      "description": "入户玄关、餐边柜、冰箱、餐厅与客卫外走廊区域（支持浅奶白/全木双餐边柜 Tab 切换；两侧深格栅已改浅奶白，已同步对调电视墙两侧胡桃木柜与全屋统一 3500K–3800K 明亮暖白光）",
+      "minimap": { "x": 51.0, "y": 39.2 },
+      "defaultYaw": 205,
+      "defaultPitch": -4,
+      "defaultFov": 74,
+      "northOffset": 90,
+      "lightingToggle": true,
+      "variants": [
+        {
+          "id": "modified",
+          "label": "浅奶白餐边柜",
+          "path": "assets/scenes/dining_hall/modified"
+        },
+        {
+          "id": "wood_sideboard",
+          "label": "全木餐边柜",
+          "path": "assets/scenes/dining_hall/wood_sideboard"
+        },
+        {
+          "id": "original",
+          "label": "原版效果",
+          "path": "assets/scenes/dining_hall/original"
+        }
+      ]
+    },
+    {
+      "id": "living_room",
+      "label": "客餐厅 · 客厅",
+      "shortLabel": "客厅",
+      "description": "客厅电视背景墙、沙发与阳台区域（默认 L 型一体定制：右侧浅奶白通顶高柜内嵌胡桃木灯带展示格，衔接左侧圆弧悬浮白柜与胡桃木台面；原胡桃木组合柜与格栅电视柜·85寸均保留在顶部 Tab 可随时切换对比）",
+      "minimap": { "x": 46.0, "y": 67.2 },
+      "defaultYaw": 0,
+      "defaultPitch": -2,
+      "defaultFov": 78,
+      "northOffset": 90,
+      "lightingToggle": true,
+      "variants": [
+        {
+          "id": "modified",
+          "label": "L型白木高柜",
+          "path": "assets/scenes/living_room/modified"
+        },
+        {
+          "id": "walnut_tv_cabinet",
+          "label": "胡桃木组合柜",
+          "path": "assets/scenes/living_room/walnut_tv_cabinet"
+        },
+        {
+          "id": "fluted_tv_cabinet",
+          "label": "格栅电视柜·85寸",
+          "path": "assets/scenes/living_room/fluted_tv_cabinet"
+        },
+        {
+          "id": "original",
+          "label": "原版效果",
+          "path": "assets/scenes/living_room/original"
+        }
+      ]
+    },
+    {
+      "id": "vanity_alcove",
+      "label": "客餐厅 · 干区洗手台",
+      "shortLabel": "干区",
+      "description": "公卫门外干湿分离洗手台区域（明亮轻中古风：浅奶白哑光莱姆石砖、无接缝防水平顶、胡桃木柔弧背光镜、浅香槟黄铜龙头、胡桃木长虹玻璃门与隔断；回看客厅已同步浅奶白平墙及对调后的左侧矮边柜）",
+      "minimap": { "x": 59.0, "y": 28.7 },
+      "defaultYaw": 0,
+      "defaultPitch": -2,
+      "defaultFov": 75,
+      "northOffset": 0,
+      "variants": [
+        {
+          "id": "modified",
+          "label": "改造后（明亮轻中古风）",
+          "path": "assets/scenes/vanity_alcove/modified"
+        },
+        {
+          "id": "original",
+          "label": "原版效果",
+          "path": "assets/scenes/vanity_alcove/original"
+        }
+      ]
+    },
+    {
+      "id": "kitchen",
+      "label": "厨房",
+      "shortLabel": "厨房",
+      "description": "L 型橱柜与采光窗厨房空间（回看方向已同步餐边柜与电视墙改造）",
+      "minimap": { "x": 44.5, "y": 14.7 },
+      "defaultYaw": 270,
+      "defaultPitch": -4,
+      "defaultFov": 76,
+      "northOffset": 0,
+      "lightingToggle": true,
+      "variants": [
+        {
+          "id": "modified",
+          "label": "改造后（全屋中古风同步）",
+          "path": "assets/scenes/kitchen/modified"
+        },
+        {
+          "id": "original",
+          "label": "原版效果",
+          "path": "assets/scenes/kitchen/original"
+        }
+      ]
+    },
+    {
+      "id": "master_bedroom",
+      "label": "主卧",
+      "shortLabel": "主卧",
+      "description": "主卧室全景视角（改造后去掉贯穿床头木墙板与灯带，替换为床宽实木圆角胡桃木床头板，保留纯白干净墙面）",
+      "minimap": { "x": 72.3, "y": 65.4 },
+      "defaultYaw": 0,
+      "defaultPitch": -2,
+      "defaultFov": 75,
+      "northOffset": 0,
+      "variants": [
+        {
+          "id": "modified",
+          "label": "改造后（实木床头板）",
+          "path": "assets/scenes/master_bedroom/modified"
+        },
+        {
+          "id": "original",
+          "label": "原版效果",
+          "path": "assets/scenes/master_bedroom/original"
+        }
+      ]
+    },
+    {
+      "id": "bathroom_master",
+      "label": "主卫",
+      "shortLabel": "主卫",
+      "description": "主卧套内卫生间",
+      "minimap": { "x": 80.0, "y": 46.2 },
+      "defaultYaw": 0,
+      "defaultPitch": -4,
+      "defaultFov": 80,
+      "northOffset": 0,
+      "variants": [
+        {
+          "id": "original",
+          "label": "原版效果",
+          "path": "assets/scenes/bathroom_master/original"
+        }
+      ]
+    },
+    {
+      "id": "bedroom_north",
+      "label": "北次卧",
+      "shortLabel": "北次卧",
+      "description": "北侧次卧全景视角",
+      "minimap": { "x": 71.0, "y": 25.2 },
+      "defaultYaw": 0,
+      "defaultPitch": -2,
+      "defaultFov": 75,
+      "northOffset": 0,
+      "variants": [
+        {
+          "id": "original",
+          "label": "原版效果",
+          "path": "assets/scenes/bedroom_north/original"
+        }
+      ]
+    },
+    {
+      "id": "bathroom_public",
+      "label": "公卫",
+      "shortLabel": "公卫",
+      "description": "公共卫生间湿区淋浴空间（明亮轻中古风：低饱和浅奶白哑光莱姆石砖、无接缝暖白防水平顶与奶白线性浴霸、浅香槟拉丝黄铜花洒/毛巾架/五金、胡桃木长虹玻璃门）",
+      "minimap": { "x": 59.5, "y": 16.7 },
+      "defaultYaw": 0,
+      "defaultPitch": -4,
+      "defaultFov": 80,
+      "northOffset": 0,
+      "variants": [
+        {
+          "id": "modified",
+          "label": "改造后（明亮轻中古风）",
+          "path": "assets/scenes/bathroom_public/modified"
+        },
+        {
+          "id": "original",
+          "label": "原版效果",
+          "path": "assets/scenes/bathroom_public/original"
+        }
+      ]
+    },
+    {
+      "id": "bedroom_south",
+      "label": "南次卧",
+      "shortLabel": "南次卧",
+      "description": "南侧卧室全景视角",
+      "minimap": { "x": 25.0, "y": 67.2 },
+      "defaultYaw": 0,
+      "defaultPitch": -2,
+      "defaultFov": 75,
+      "northOffset": 0,
+      "variants": [
+        {
+          "id": "original",
+          "label": "原版效果",
+          "path": "assets/scenes/bedroom_south/original"
+        }
+      ]
+    },
+    {
+      "id": "balcony",
+      "label": "阳台",
+      "shortLabel": "阳台",
+      "description": "生活阳台全景视角",
+      "minimap": { "x": 22.5, "y": 79.7 },
+      "defaultYaw": 0,
+      "defaultPitch": -2,
+      "defaultFov": 78,
+      "northOffset": 0,
+      "variants": [
+        {
+          "id": "original",
+          "label": "原版效果",
+          "path": "assets/scenes/balcony/original"
+        }
+      ]
+    }
+  ]
+}

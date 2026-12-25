@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>华龙学府 · 360° 全景本地预览</title>
+    <link rel="stylesheet" href="style.css?v=20261224-6" />
+  </head>
+  <body>
+    <div id="app">
+      <!-- WebGL Panorama Canvas -->
+      <canvas id="gl-canvas" aria-label="360度全景视图"></canvas>
+
+      <!-- Split-screen Comparison Slider Handle -->
+      <div id="split-overlay" class="hidden" aria-hidden="true">
+        <div id="split-line">
+          <div id="split-handle" role="slider" aria-label="前后对比分割线" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" tabindex="0">
+            <span class="split-arrow">‹</span>
+            <span class="split-arrow">›</span>
+          </div>
+          <span class="split-tag split-tag-left" id="split-label-left">改造后</span>
+          <span class="split-tag split-tag-right" id="split-label-right">原版</span>
+        </div>
+      </div>
+
+      <!-- Loading Indicator -->
+      <div id="loading-indicator" class="hidden">
+        <div class="spinner"></div>
+        <span id="loading-text">正在加载全景贴图…</span>
+      </div>
+
+      <!-- Toast Notification -->
+      <div id="toast" class="hidden" role="status" aria-live="polite"></div>
+
+      <!-- Top-left Collapsible Floorplan Minimap -->
+      <aside id="minimap-panel" class="glass-panel">
+        <div class="minimap-header">
+          <div class="minimap-title">
+            <span class="pin-dot"></span>
+            <span id="current-room-label">客餐厅 · 餐边柜</span>
+          </div>
+          <button id="minimap-toggle" class="icon-btn" type="button" title="折叠/展开户型图" aria-expanded="true">收起</button>
+        </div>
+        <div class="minimap-body" id="minimap-body">
+          <img id="floorplan-img" src="assets/floorplan.png" alt="户型导航图" draggable="false" />
+          <div id="minimap-pins"></div>
+        </div>
+      </aside>
+
+      <!-- Top-center Design Comparison & Lighting Bar Stack -->
+      <div id="top-center-stack">
+        <nav id="variant-bar" class="glass-panel hidden" aria-label="方案切换与对比">
+          <button class="seg-btn active" data-mode="modified">改造后（奶油中古风）</button>
+          <button class="seg-btn" data-mode="original">原版效果</button>
+          <button class="seg-btn" data-mode="split">360° 拉杆对比</button>
+        </nav>
+        <div id="light-bar" class="glass-panel hidden" role="group" aria-label="客餐厨灯光切换">
+          <span class="light-bar-label">灯光</span>
+          <button class="light-btn active" data-light="white" type="button" title="5000K 清透亮白光">
+            <span class="light-dot dot-white"></span>白色灯
+          </button>
+          <button class="light-btn" data-light="neutral" type="button" title="3500K 暖色灯光">
+            <span class="light-dot dot-neutral"></span>暖色灯
+          </button>
+          <button class="light-btn" data-light="off" type="button" title="关闭室内灯光（保留窗外自然采光）">
+            <span class="light-dot dot-off"></span>关闭灯光
+          </button>
+        </div>
+      </div>
+
+      <!-- Top-right Utility Controls -->
+      <div id="top-actions" class="glass-panel">
+        <button id="btn-reload" class="tool-btn" type="button" title="重新从磁盘加载当前场景贴图（改图后点此即时刷新）">刷新贴图</button>
+        <button id="btn-replace" class="tool-btn" type="button" title="选择本地图片替换某个立方体面实时预览">本地替换贴图</button>
+        <button id="btn-screenshot" class="tool-btn" type="button" title="导出当前无界面高清视角截图">导出截图</button>
+        <button id="btn-autorotate" class="tool-btn" type="button" title="开启/关闭自动旋转">自动旋转</button>
+        <button id="btn-reset" class="tool-btn" type="button" title="重置当前视角">重置视角</button>
+        <button id="btn-fullscreen" class="tool-btn" type="button" title="切换全屏">全屏</button>
+      </div>
+
+      <!-- Hidden Popover for Local Face Replacement -->
+      <div id="replace-modal" class="glass-panel hidden" role="dialog" aria-label="本地替换贴图">
+        <div class="modal-head">
+          <strong>本地替换当前场景贴图面</strong>
+          <button id="replace-close" class="icon-btn" type="button" aria-label="关闭">×</button>
+        </div>
+        <p class="modal-tip">选择要预览替换的立方体面（f 前 / r 右 / b 后 / l 左 / u 上 / d 下），仅影响当前浏览器预览，不会覆盖原文件。</p>
+        <div class="modal-row">
+          <label for="face-select">目标面</label>
+          <select id="face-select">
+            <option value="b">b（后墙 · 入户门与餐边柜）</option>
+            <option value="f">f（前墙）</option>
+            <option value="r">r（右墙）</option>
+            <option value="l">l（左墙）</option>
+            <option value="u">u（吊顶）</option>
+            <option value="d">d（地面）</option>
+          </select>
+        </div>
+        <div class="modal-row">
+          <input id="face-file-input" type="file" accept="image/*" />
+        </div>
+        <div class="modal-footer">
+          <span id="replace-status" class="modal-status">支持 JPG / PNG / WebP（建议 1:1 比例）</span>
+        </div>
+      </div>
+
+      <!-- Bottom Room Switcher Bar -->
+      <footer id="bottom-bar" class="glass-panel">
+        <div class="brand-badge">
+          <span class="brand-name">华龙学府</span>
+          <span class="brand-sub">本地离线 360°</span>
+        </div>
+        <div id="room-switcher" role="tablist" aria-label="房间选择"></div>
+        <div class="view-meta" id="view-meta">Yaw 205° · Pitch -4° · FOV 74°</div>
+      </footer>
+    </div>
+
+    <script type="module" src="app.js?v=20261224-6"></script>
+  </body>
+</html>
