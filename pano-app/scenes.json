@@ -36,7 +36,7 @@
       "id": "living_room",
       "label": "客餐厅 · 客厅",
       "shortLabel": "客厅",
-      "description": "客厅电视背景墙、沙发与阳台区域（默认原方案电视柜：电视居中对齐沙发轴线、新增顶面贴墙 3000K–3500K 暖光洗墙灯带与哑光赤陶花盆；格栅电视柜·85寸保留在顶部 Tab 可随时切换对比）",
+      "description": "客厅电视背景墙、沙发与阳台区域（默认 L 型一体定制：右侧浅奶白通顶高柜内嵌胡桃木灯带展示格，衔接左侧圆弧悬浮白柜与胡桃木台面；原胡桃木组合柜与格栅电视柜·85寸均保留在顶部 Tab 可随时切换对比）",
       "minimap": { "x": 46.0, "y": 67.2 },
       "defaultYaw": 0,
       "defaultPitch": -2,
@@ -46,8 +46,13 @@
       "variants": [
         {
           "id": "modified",
-          "label": "原方案电视柜",
+          "label": "L型白木高柜",
           "path": "assets/scenes/living_room/modified"
+        },
+        {
+          "id": "walnut_tv_cabinet",
+          "label": "胡桃木组合柜",
+          "path": "assets/scenes/living_room/walnut_tv_cabinet"
         },
         {
           "id": "fluted_tv_cabinet",
