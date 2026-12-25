@@ -112,13 +112,18 @@
       "id": "master_bedroom",
       "label": "主卧",
       "shortLabel": "主卧",
-      "description": "主卧室全景视角",
+      "description": "主卧室全景视角（改造后去掉贯穿床头木墙板与灯带，替换为床宽实木圆角胡桃木床头板，保留纯白干净墙面）",
       "minimap": { "x": 72.3, "y": 65.4 },
       "defaultYaw": 0,
       "defaultPitch": -2,
       "defaultFov": 75,
       "northOffset": 0,
       "variants": [
+        {
+          "id": "modified",
+          "label": "改造后（实木床头板）",
+          "path": "assets/scenes/master_bedroom/modified"
+        },
         {
           "id": "original",
           "label": "原版效果",
